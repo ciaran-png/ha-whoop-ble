@@ -379,9 +379,9 @@ after one that was recorded.
    `https://github.com/ciaran-png/ha-whoop-ble` as an **Integration**.
 2. Install **WHOOP BLE** and restart Home Assistant.
 
-The integration is not in the HACS default list yet. It will be proposed
-there once more than one strap has been checked; until then it is added as a
-custom repository.
+The integration has been proposed for the HACS default list
+(`hacs/default#17184`). Until that is merged it is added as a custom
+repository.
 
 ### Manual
 
