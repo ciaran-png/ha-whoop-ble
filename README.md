@@ -13,7 +13,7 @@ Assistant itself needs no cloud connection, login or API key.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-    <img src="docs/images/dashboard-light.png" alt="Home Assistant dashboard with heart rate, heart rate variability, skin temperature, steps, battery and a buzz button for a WHOOP strap" width="860">
+    <img src="docs/images/dashboard-light.png" alt="Home Assistant dashboard for a WHOOP strap: heart rate, heart rate variability and sleep stage right now, the figures of the last sleep, and blood oxygen, skin temperature, battery, double tap and a buzz button" width="860">
   </picture>
   <br>
   <sub>All screenshots show a simulated strap and PowerPack with made-up values. The double tap and the charging changes themselves were recorded from a real strap: see <a href="#how-well-is-it-tested">How well is it tested?</a></sub>
@@ -223,12 +223,13 @@ All of these are from a simulated strap and PowerPack.
   </picture>
 </p>
 
-**A strap in standalone mode**, with its stored records read.
+**A strap in standalone mode**, with its stored records read, on a night
+after one that was recorded.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/device-strap-standalone-dark.png">
-    <img src="docs/images/device-strap-standalone-light.png" alt="Device page of a WHOOP strap in standalone mode with its controls, sensors, event and diagnostics" width="760">
+    <img src="docs/images/device-strap-standalone-light.png" alt="Device page of a WHOOP strap in standalone mode with its controls, its sensors including the sleep state, blood oxygen and the estimate of the last sleep, its event and its diagnostics" width="760">
   </picture>
 </p>
 
@@ -531,9 +532,10 @@ asks its Bluetooth stack to pair with the strap. This is untested.
   records read here. They are what the strap decides by itself, not the
   sleep stages of the WHOOP app.
 - **Sleep stages and a night's figures are estimates made here.** They are
-  not the WHOOP app's, and have been compared with it on one night. Records
-  that Home Assistant did not read, because it was restarted or the strap
-  was elsewhere and its records went to the app, are missing from the
+  not the WHOOP app's, and have been compared with it on one night. A sleep
+  that is going on is held in memory: restarting Home Assistant during it
+  loses the part before the restart. Records the strap gave to the WHOOP
+  app, because it was paired with the phone that night, never reach the
   estimate.
 - **Steps** are the strap's own running count, which starts over shortly
   after the strap is put on and when it restarts. Home Assistant treats it as
