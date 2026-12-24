@@ -24,6 +24,7 @@ Assistant itself needs no cloud connection, login or API key.
 - [Two ways to use a strap](#two-ways-to-use-a-strap)
 - [How well is it tested?](#how-well-is-it-tested)
 - [A night on the wrist](#a-night-on-the-wrist)
+- [After time away](#after-time-away)
 - [Screenshots](#screenshots)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -123,6 +124,10 @@ were connected.
   acknowledgements the app sent. The sleep state and blood oxygen come from
   those records too: they were decoded from a night's recording and are
   replayed in the tests.
+- **Filling in the time away.** It works from the stored records, so it has
+  not been run on a strap either. The tests run it against Home Assistant's
+  recorder: the records of a time away go in, and what the recorder kept of
+  each entity is read back.
 - **Standalone mode with the live heart rate switched off.**
 - **Blood oxygen against another device.** The readings are from one night,
   and the WHOOP app showed no blood oxygen figure for that night to compare
@@ -210,6 +215,57 @@ comparison and what it does not show.
    optical sensor's settings. [docs/protocol.md](docs/protocol.md) lists
    them.
 5. WHOOP MG and WHOOP 4.0.
+
+## After time away
+
+A strap stores a record a second wherever it is. In standalone mode with
+**Read them here and clear them from the strap**, Home Assistant reads those
+records when the strap is back in range and fills in the time in which it
+could not hear the strap. There is nothing to set up.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-filled-dark.png">
+    <img src="docs/images/history-filled-light.png" alt="Home Assistant's history of a strap's heart rate: ninety minutes of a workout away from home, filled in from the strap's stored records, followed by the live heart rate" width="860">
+  </picture>
+  <br>
+  <sub>A simulated strap that came back after ninety minutes away. Everything left of the last few minutes was written from its stored records.</sub>
+</p>
+
+| Entity | Filled in with |
+| --- | --- |
+| Heart rate | The mean of every ten seconds, wherever Home Assistant had no live heart rate of its own |
+| Heart rate variability | The value every thirty seconds end with, by the same rule |
+| Skin temperature, steps, movement, blood oxygen | The value every minute ends with, when it changed |
+| Activity, sleep state | The value every ten seconds end with, when it changed |
+| On wrist, charging, PowerPack attached | What the last session left, then each change the strap stored as an event |
+
+- **In the history, at the time it was measured.** The values show up in each
+  entity's graph and in the History panel, where the gap was.
+- **Not as a change of state.** A value from the past is written into the
+  history only. The entity goes from unavailable straight to what the strap
+  says now, so no automation, template or anything else that reacts to a
+  state runs on a reading that is hours old.
+- **Statistics too.** Every full hour that has passed gets its mean, minimum
+  and maximum from that hour's records, for heart rate, heart rate
+  variability, skin temperature, blood oxygen and movement. They are written
+  once the hour has been over for ten minutes and the strap is in range.
+- **As far back as the recorder keeps.** Home Assistant keeps ten days of
+  history unless it is set otherwise. Records older than what it keeps only
+  count towards the statistics, and records older than ten days are left out.
+- **Entities the recorder is told to leave out** are left out here too.
+
+What is not filled in: the Sleep stage sensor, the Double tap event, the
+battery and the R-R interval. Steps taken while away are in the history, but
+Home Assistant makes the steps' statistics when the count changes, which puts
+them in the hour the strap came back. If Home Assistant is restarted during
+an hour, that hour's statistics stay as Home Assistant made them.
+
+Broadcast mode cannot do this, and neither can standalone mode with the
+records left on the strap: a strap gives its stored records to one device,
+the one it is paired with, and there that is the phone.
+
+[How it works](#how-it-works) says how the values get into the history.
 
 ## Screenshots
 
@@ -385,6 +441,9 @@ With **Read them here and clear them from the strap**:
 | Blood oxygen | Sensor, % | The newest reading. The strap measures for half a minute every twenty minutes while its sleep state is asleep; a reading it has not repeated within 25 minutes reads unknown |
 | Last sync | Sensor, time | When the stored records were last read to the end. Diagnostic |
 
+The history of these, and of the heart rate, is filled in for the time the
+strap was away: see [After time away](#after-time-away).
+
 Estimated here from those records, see
 [docs/sleep-estimate.md](docs/sleep-estimate.md). The values of the last
 sleep appear 20 minutes after the strap's sleep state has gone back to awake,
@@ -519,10 +578,12 @@ asks its Bluetooth stack to pair with the strap. This is untested.
 - **A silent strap reads unknown.** On its charger or PowerPack the strap
   stops reporting its heart rate while the connection stays open. A heart
   rate that has not been repeated for ten seconds is no longer shown.
-- **In range only.** Values arrive while the strap is connected to a
-  Bluetooth adapter or proxy of Home Assistant. Nothing is filled in
-  afterwards for the time it was away: stored records are used for the
-  newest values, not written into Home Assistant's history.
+- **In range only, but for what the strap stores.** Values arrive while the
+  strap is connected to a Bluetooth adapter or proxy of Home Assistant. In
+  broadcast mode, and with the stored records left on the strap, nothing is
+  filled in afterwards for the time it was away. With the stored records
+  read here, that time is filled in from them: see
+  [After time away](#after-time-away).
 - **One connection, held open.** A strap occupies one connection of the
   adapter or proxy for as long as it is in range. A PowerPack is connected for
   a few seconds every half hour.
@@ -564,6 +625,16 @@ characteristics. Stored records come in batches that end with a token, and
 acknowledging the token makes the strap discard the batch. The layouts are
 written down in [docs/protocol.md](docs/protocol.md), each marked with whether
 it has been seen on hardware.
+
+What the strap stored of a time away is written into the history in two
+ways. Home Assistant lets an integration add the statistics of a past hour,
+and the hourly figures are added that way. For a past state it offers
+nothing, so each one is handed to the recorder the way the state machine
+hands it a new state, with the time of the record in place of now. That
+relies on how the recorder works inside, which a release may change: the
+tests check it on both supported releases, and if it stops working the
+integration logs one error, writes no more past states, and carries on with
+everything else.
 
 The integration is implemented from protocol research and from recordings of
 the author's own hardware. It contains no code, firmware or keys from WHOOP.
@@ -674,7 +745,8 @@ mode with the strap paired with Home Assistant. Reading and clearing the
 stored records has been replayed from recordings and not yet run on the
 strap; the sleep state and blood oxygen, which come from those records, were
 decoded from a night's recording of the same strap, and the estimate of
-sleep was checked against that night. WHOOP MG and WHOOP 4.0 are untested.
+sleep was checked against that night. Filling in the time a strap was away
+is built on the same records and tested against Home Assistant's recorder. WHOOP MG and WHOOP 4.0 are untested.
 [How well is it tested?](#how-well-is-it-tested) has the details.
 
 ## License and disclaimer

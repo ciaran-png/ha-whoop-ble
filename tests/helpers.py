@@ -18,6 +18,9 @@ if find_spec("pytest_homeassistant") is not None:
     from pytest_homeassistant.components.diagnostics import (
         get_diagnostics_for_config_entry,
     )
+    from pytest_homeassistant.components.recorder.common import (
+        async_wait_recording_done,
+    )
     from pytest_homeassistant.typing import ClientSessionGenerator
 else:
     from pytest_homeassistant_custom_component.common import (
@@ -29,6 +32,9 @@ else:
     from pytest_homeassistant_custom_component.components.diagnostics import (
         get_diagnostics_for_config_entry,
     )
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done,
+    )
     from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 __all__ = [
@@ -37,5 +43,6 @@ __all__ = [
     "async_capture_events",
     "async_fire_time_changed",
     "async_test_home_assistant",
+    "async_wait_recording_done",
     "get_diagnostics_for_config_entry",
 ]

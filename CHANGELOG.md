@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0, 2026-12-24
+
+- After time away, the history is filled in. A strap stores a record a second wherever it is. In standalone mode with the stored records read by Home Assistant, the records of a time in which Home Assistant could not hear the strap are now written into the history of the entities, at the time they were measured: heart rate (the mean of every ten seconds), heart rate variability, skin temperature, steps, movement, blood oxygen, activity and sleep state. Until now only the newest record was used, and the time away stayed empty.
+- On wrist, charging and PowerPack attached are filled in from the events the strap stored while it was away.
+- The values go into the history only, not through the entity's state: no automation runs on a reading that is hours old.
+- Every full hour that has passed gets its long-term statistics (mean, minimum, maximum) from that hour's records, for heart rate, heart rate variability, skin temperature, blood oxygen and movement.
+- Nothing to set up. Entities the recorder leaves out are left out, and records older than the recorder keeps only count towards the statistics.
+- Statistics are added the way Home Assistant offers for it. For a past state it offers none, so those are handed to the recorder directly; if a release changes how the recorder takes them, one error is logged and everything else carries on. Checked against the recorder of Home Assistant 2026.10.4 and 2026.12.3 in the tests.
+- Not run on a strap: like everything that comes from the stored records, it is tested by replay.
+- Broadcast mode is unchanged. A strap gives its stored records only to the device it is paired with, which there is the phone.
+
 ## 0.2.0, 2026-12-24
 
 - Sleep state: the strap keeps a state of its own (`wake`, `still`, `sleep`, `up`) and writes it into every stored record. A night's recording of a WHOOP 5.0 shows it changing, and the strap's diagnostic text names the four states. The sensor that shows it is now called Sleep state and is enabled by default. If you added a strap with 0.1.x, enable it on the device page.

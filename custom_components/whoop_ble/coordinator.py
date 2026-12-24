@@ -30,6 +30,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .backfill import Backfill
 from .const import (
     BLOOD_OXYGEN_MAX_AGE,
     CONF_GENERATION,
@@ -141,6 +142,15 @@ MAX_EVENTS_KEPT = 64
 # The kinds of event that set a state which is unknown again once a session
 # has ended.
 _STATE_EVENT_KINDS = ("charging", "powerpack", "worn")
+# What an event says about one of the binary sensors, by the sensor's key.
+_EVENT_STATES: dict[int, tuple[str, bool]] = {
+    EventId.WRIST_ON: ("worn", True),
+    EventId.WRIST_OFF: ("worn", False),
+    EventId.CHARGING_ON: ("charging", True),
+    EventId.CHARGING_OFF: ("charging", False),
+    EventId.POWERPACK_CONNECTED: ("powerpack_attached", True),
+    EventId.POWERPACK_REMOVED: ("powerpack_attached", False),
+}
 # A strap that refuses to pair is asked again soon at first, so that the
 # moment its wearer puts it in pairing mode is not missed, and seldom later.
 PAIRING_RETRY_SOON = 10.0
@@ -182,7 +192,7 @@ class _Batch:
     newest: HistoryRecord | None = None
     # The newest record that carries a blood oxygen reading.
     newest_oxygen: HistoryRecord | None = None
-    # Every record of the batch, for the estimate of sleep.
+    # Every record of the batch, for the estimate of sleep and the history.
     kept: list[HistoryRecord] = field(default_factory=list)
     records: int = 0
     events: list[StrapEvent] = field(default_factory=list)
@@ -246,6 +256,18 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         )
         self._sleep_store: Store[dict[str, Any]] = Store(
             hass, SLEEP_STORE_VERSION, sleep_store_key(entry.entry_id)
+        )
+        # What the strap recorded while Home Assistant could not hear it is
+        # written into the history of the entities: see backfill.py.
+        self.backfill: Backfill | None = (
+            Backfill(
+                hass,
+                entry,
+                self.state.count,
+                live_heart_rate=self.live_heart_rate,
+            )
+            if self.reads_stored_records
+            else None
         )
 
         self._hrv = RollingRmssd()
@@ -718,6 +740,15 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 self._history_markers = None
                 await asyncio.shield(self._async_disconnect(client))
                 self._hrv.clear()
+                if self.backfill is not None and self.state.connected:
+                    self.backfill.session_ended(
+                        time.time(),
+                        {
+                            "worn": self.state.worn,
+                            "charging": self.state.charging,
+                            "powerpack_attached": self.state.powerpack_attached,
+                        },
+                    )
                 self.state.clear_live_values()
                 # What the strap said about these is unknown again, so the
                 # stored copy of the last event may say it once more.
@@ -744,6 +775,8 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         self.state.connected = True
         self.state.count("sessions")
         self._session_opened_at = time.monotonic()
+        if self.backfill is not None:
+            self.backfill.session_started(time.time())
         self.async_update_listeners()
 
     @callback
@@ -855,6 +888,10 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         before = (state.heart_rate, state.hrv_rmssd, state.rr_interval)
         self._heart_rate_at = time.monotonic()
         self._heart_rate_max_age = HEART_RATE_MAX_AGE if max_age is None else max_age
+        if max_age is None and self.backfill is not None:
+            # A reading the strap sent as it took it. The record of the same
+            # second, which comes later, need not be written into the history.
+            self.backfill.note_live(time.time())
         if intervals_ms:
             self._hrv_at = self._heart_rate_at
         # The strap reports 0 while it has no reading, as when it is not worn.
@@ -1138,6 +1175,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         """Take in a batch that arrived whole, before it is acknowledged."""
         self.state.count("history_records", batch.records)
         for event in sorted(batch.events, key=lambda item: item.timestamp):
+            self._async_fill_event(event)
             self._async_apply_event(event, stored=True)
         record = batch.newest
         newest = self._newest_record
@@ -1145,8 +1183,11 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             newest is None or record.timestamp >= newest.timestamp
         ):
             self._newest_record = record
+        records = sorted(batch.kept, key=lambda item: item.timestamp)
         if self.sleep is not None:
-            self.sleep.add_many(sorted(batch.kept, key=lambda item: item.timestamp))
+            self.sleep.add_many(records)
+        if self.backfill is not None:
+            self.backfill.async_add_records(records)
         oxygen = batch.newest_oxygen
         known = self._newest_oxygen
         if oxygen is not None and (
@@ -1204,6 +1245,8 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 if night != known and (known is None or night.end >= known.end):
                     state.last_sleep = night
                     self._sleep_store.async_delay_save(night.as_dict, 1.0)
+        if self.backfill is not None:
+            self.backfill.async_flush()
         self._async_notify()
 
     # --- What the strap sends -------------------------------------------
@@ -1266,7 +1309,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 return
             if newest is None or record.timestamp >= newest.timestamp:
                 self._batch.newest = record
-            if self.sleep is not None:
+            if self.sleep is not None or self.backfill is not None:
                 self._batch.kept.append(record)
             oxygen = self._batch.newest_oxygen
             if record.blood_oxygen is not None and (
@@ -1299,6 +1342,14 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             pushed.append(this)
         self._event_times[key] = (max(known_time, event.timestamp), event.event_id)
         return True
+
+    @callback
+    def _async_fill_event(self, event: StrapEvent) -> None:
+        """Give a stored event to the history of the binary sensor it is about."""
+        if self.backfill is None or event.timestamp > time.time() + MAX_CLOCK_AHEAD:
+            return
+        if (shown := _EVENT_STATES.get(event.event_id)) is not None:
+            self.backfill.async_add_event(*shown, event.timestamp)
 
     @staticmethod
     def _is_current(event: StrapEvent, stored: bool) -> bool:

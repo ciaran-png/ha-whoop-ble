@@ -13,15 +13,18 @@ from homeassistant.components.sensor import (
 from homeassistant.const import (
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    STATE_UNKNOWN,
     EntityCategory,
     UnitOfElectricPotential,
     UnitOfTemperature,
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import FLOAT_PRECISION
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
+from .backfill import RECORD_KEYS, PastValue
 from .coordinator import WhoopConfigEntry, WhoopCoordinator
 from .entity import WhoopEntity, async_remove_stale_entities
 from .models import WhoopState
@@ -32,6 +35,9 @@ from .sleep import AWAKE, DEEP, LIGHT, REM, STAGES, SleepSummary
 PARALLEL_UPDATES = 0
 
 type SensorValue = float | int | str | dt.datetime | None
+
+# In place of a past value: the sensor shows what the strap says now.
+_NOW: object = object()
 
 
 def _is_strap(coordinator: WhoopCoordinator) -> bool:
@@ -318,8 +324,40 @@ class WhoopSensor(WhoopEntity, SensorEntity):
                 and coordinator.state.generation is not Generation.GEN4
             )
             self._attr_suggested_display_precision = 1 if tenths else 0
+        self._past: object = _NOW
+
+    async def async_added_to_hass(self) -> None:
+        """Have the history of the sensor filled from the stored records."""
+        await super().async_added_to_hass()
+        backfill = self.coordinator.backfill
+        key = self.entity_description.key
+        if backfill is not None and key in RECORD_KEYS:
+            self.async_on_remove(backfill.async_add_sink(key, self))
 
     @property
     def native_value(self) -> SensorValue:
         """Return the value of the sensor."""
+        if self._past is not _NOW:
+            return self._past  # type: ignore[return-value]
         return self.entity_description.value_fn(self.coordinator.state)
+
+    def past_state(self, value: PastValue) -> str | None:
+        """Return the state the sensor would have with a value from the past.
+
+        Home Assistant works it out as it does for the value of now, in the
+        unit the sensor is set to, so that a past state reads like the ones
+        next to it.
+        """
+        self._past = value
+        try:
+            state = self.state
+        except ValueError:
+            # Not a value this sensor can have, as a label it does not list.
+            return None
+        finally:
+            self._past = _NOW
+        if state is None:
+            return STATE_UNKNOWN
+        if isinstance(state, float):
+            return f"{state:.{FLOAT_PRECISION}}"
+        return str(state)
