@@ -14,6 +14,17 @@ MAX_PACKET_KINDS = 64
 OTHER_PACKETS = "other"
 
 
+# What the newest stored record of a strap says.
+RECORD_VALUES = (
+    "skin_temperature",
+    "steps",
+    "activity",
+    "movement",
+    "rest_state",
+    "blood_oxygen",
+)
+
+
 @dataclass
 class _SeenPacket:
     count: int = 0
@@ -132,3 +143,19 @@ class WhoopState:
         self.worn = None
         self.charging = None
         self.powerpack_attached = None
+
+    def take_record_values(self) -> dict[str, Any]:
+        """Forget what the newest stored record said, and return it.
+
+        A strap that was away is asked for the records of that time when it
+        is back. Until they are read, what the last record before it left
+        said is old, and shown at the moment of the return it would stand in
+        the history after the values of the time away.
+        """
+        taken: dict[str, Any] = {}
+        for name in RECORD_VALUES:
+            value = getattr(self, name)
+            if value is not None:
+                taken[name] = value
+                setattr(self, name, None)
+        return taken

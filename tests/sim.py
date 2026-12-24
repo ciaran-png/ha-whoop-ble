@@ -227,6 +227,16 @@ class FakeClient:
         self.subscriptions: dict[str, Callable[[Any, bytearray], None]] = {}
         self.paired = False
 
+    async def set_connection_params(
+        self, min_interval: int, max_interval: int, latency: int, timeout: int
+    ) -> None:
+        self._require_connection()
+        self._device.connection_params.append(
+            (min_interval, max_interval, latency, timeout)
+        )
+        if self._device.refuses_connection_params:
+            raise BleakError("Setting the connection parameters failed")
+
     async def read_gatt_char(self, uuid: str) -> bytearray:
         self._require_connection()
         return bytearray(self._device.read(uuid))
@@ -293,6 +303,10 @@ class SimDevice:
         # A strap pairs only while it is in pairing mode.
         self.accepts_pairing = True
         self.pairing_refusals = 0
+        # The connection parameters a client asked for, and whether asking
+        # fails.
+        self.connection_params: list[tuple[int, int, int, int]] = []
+        self.refuses_connection_params = False
         self.values: dict[str, bytes] = {}
 
     @property
@@ -399,6 +413,10 @@ class Batch:
     # What the end marker announces, where that is not the number of frames
     # sent: a strap whose frame was lost on the way.
     announced: int | None = None
+    # The frames that get lost on the way, by their place in ``contents``,
+    # for each sending of the batch in turn. A sending past the end of the
+    # list loses none. The end marker announces all of ``contents``.
+    lost: list[set[int]] = field(default_factory=list)
 
 
 class SimStrap(SimDevice):
@@ -433,6 +451,13 @@ class SimStrap(SimDevice):
         # A strap that is paired with a phone lets only a paired link
         # subscribe to its own characteristics.
         self.refuses_unpaired_subscriptions = False
+        # How often the end marker of a batch that is not acknowledged is
+        # repeated, how far apart, and the token of the one being repeated.
+        self.end_repeats = 0
+        self.end_repeat_interval = 0.02
+        self.repeating: bytes | None = None
+        self._repeat_timer: asyncio.TimerHandle | None = None
+        self.ignored_requests = 0
         self._sending: list[Batch] = []
         self.values.update(
             {
@@ -593,10 +618,16 @@ class SimStrap(SimDevice):
         if command == Command.TOGGLE_REALTIME_HR:
             self.live_heart_rate = bool(payload[0])
         elif command == Command.SEND_HISTORY:
+            if self.repeating is not None:
+                # Still repeating the end of a batch: the request is answered
+                # and nothing is sent.
+                self.ignored_requests += 1
+                return
             self._sending = list(self.batches)
             self._send_next_batch()
         elif command == Command.ACKNOWLEDGE_HISTORY:
             acknowledged = payload[1:9]
+            self.stop_repeating()
             self.acknowledged.append(acknowledged)
             self.batches = [
                 batch for batch in self.batches if batch.token != acknowledged
@@ -611,15 +642,47 @@ class SimStrap(SimDevice):
             self.send(data, marker_content(MetadataKind.COMPLETE))
             return
         batch = self._sending.pop(0)
+        missing = batch.lost.pop(0) if batch.lost else set()
         self.send(data, marker_content(MetadataKind.BATCH_START))
-        for content in batch.contents:
-            self.send(data, content)
+        for place, content in enumerate(batch.contents):
+            if place not in missing:
+                self.send(data, content)
         # As recorded: a live sample that falls into a batch is not counted.
         frames = [c for c in batch.contents if c[0] != PacketType.REALTIME_DATA]
         count = len(frames) if batch.announced is None else batch.announced
-        self.send(
-            data, marker_content(MetadataKind.BATCH_END, token=batch.token, count=count)
+        end = marker_content(MetadataKind.BATCH_END, token=batch.token, count=count)
+        self.send(data, end)
+        if self.end_repeats:
+            self._repeat_end(batch.token, end, self.end_repeats)
+
+    def _repeat_end(self, batch_token: bytes, end: bytes, left: int) -> None:
+        """Repeat the end marker of a batch that is not acknowledged.
+
+        As a strap did through a proxy: every two and a half seconds, a few
+        times, and until it had stopped it took no request for the batch.
+        """
+        self.repeating = batch_token
+
+        def _again() -> None:
+            self._repeat_timer = None
+            if self.repeating != batch_token or not self.connected:
+                return
+            if not left:
+                self.repeating = None
+                return
+            self.send(self._uuids[4], end)
+            self._repeat_end(batch_token, end, left - 1)
+
+        self._repeat_timer = asyncio.get_running_loop().call_later(
+            self.end_repeat_interval, _again
         )
+
+    def stop_repeating(self) -> None:
+        """Stop repeating the end of a batch: it was acknowledged."""
+        self.repeating = None
+        if self._repeat_timer is not None:
+            self._repeat_timer.cancel()
+            self._repeat_timer = None
 
 
 @dataclass

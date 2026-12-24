@@ -75,5 +75,13 @@ def network() -> Generator[SimNetwork]:
         patch("custom_components.whoop_ble.coordinator.RECONNECT_MAX", 0.05),
         patch("custom_components.whoop_ble.coordinator.BROADCAST_OFF_RETRY", 0.05),
         patch("custom_components.whoop_ble.coordinator.POWERPACK_RETRY_MIN", 0.01),
+        # A batch that came up short is asked for again after a moment.
+        patch("custom_components.whoop_ble.coordinator.HISTORY_REPEAT_QUIET", 0.06),
+        patch("custom_components.whoop_ble.coordinator.HISTORY_MARKER_WAIT", 0.02),
     ):
         yield simulated
+        # A strap that was still repeating the end of a batch stops.
+        for device in simulated.devices.values():
+            stop = getattr(device, "stop_repeating", None)
+            if stop is not None:
+                stop()

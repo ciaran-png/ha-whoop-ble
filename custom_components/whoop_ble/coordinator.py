@@ -137,6 +137,23 @@ def sleep_store_key(entry_id: str) -> str:
 # Events kept from one batch. The strap stores far fewer in the time between
 # two transfers; a first transfer after months can hold thousands, all old.
 MAX_BATCH_EVENTS = 2000
+# A Bluetooth proxy passes on fewer frames a second than a strap sends, and
+# drops the rest: of a batch of sixty, a third can be missing. The link is
+# slowed down, to this connection interval in units of 1.25 ms with this
+# supervision timeout in units of 10 ms, so that the strap sends less at a
+# time. A batch that still comes up short is asked for again at once, this
+# many times, and pieced together from what each sending brought.
+HISTORY_CONNECTION_INTERVAL = 320
+HISTORY_CONNECTION_TIMEOUT = 600
+HISTORY_BATCH_ATTEMPTS = 8
+# A strap that is not acknowledged for a batch repeats the end marker of it
+# every two and a half seconds, four or five times, and takes no request for
+# the batch until it has stopped. After this many seconds without a marker
+# the batch is asked for again.
+HISTORY_REPEAT_QUIET = 4.0
+# Seconds to wait for the next marker of a transfer before looking at how
+# long the strap has been quiet.
+HISTORY_MARKER_WAIT = 1.0
 # Pushed events remembered per kind, to tell the stored copy of one from news.
 MAX_EVENTS_KEPT = 64
 # The kinds of event that set a state which is unknown again once a session
@@ -187,27 +204,33 @@ def _service_table(client: BleakClient) -> list[dict[str, Any]]:
 
 @dataclass
 class _Batch:
-    """What one batch of a history transfer holds, until it is committed."""
+    """The frames of one batch of a history transfer, until it is committed."""
 
-    newest: HistoryRecord | None = None
-    # The newest record that carries a blood oxygen reading.
-    newest_oxygen: HistoryRecord | None = None
-    # Every record of the batch, for the estimate of sleep and the history.
-    kept: list[HistoryRecord] = field(default_factory=list)
-    records: int = 0
-    events: list[StrapEvent] = field(default_factory=list)
-    # Frames received between the markers. Live heart rate samples arrive
-    # among them on the same characteristic and are not frames of the batch.
-    frames: int = 0
+    # The frames received between the markers, by their content. Live heart
+    # rate samples arrive among them on the same characteristic and are not
+    # frames of the batch.
+    packets: dict[bytes, Packet] = field(default_factory=dict)
+    # How many frames this sending of the batch brought.
+    received: int = 0
     live_samples: int = 0
 
+    @property
+    def frames(self) -> int:
+        """Return how many different frames of the batch are here."""
+        return len(self.packets)
+
+    def add(self, packet: Packet) -> None:
+        """Take a frame that arrived between the markers."""
+        self.received += 1
+        self.packets.setdefault(packet.content, packet)
+
     def holds(self, announced: int) -> bool:
-        """Return whether as many frames arrived as the strap says it sent.
+        """Return whether every frame the strap says it sent is here.
 
         The strap does not count a live sample that falls into a batch: in a
         recording, every batch with one inside announced its other frames.
         """
-        return announced == self.frames
+        return announced in (self.received, len(self.packets))
 
 
 class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
@@ -292,7 +315,13 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         # The newest record of a running transfer, shown once it has ended.
         self._newest_record: HistoryRecord | None = None
         self._newest_oxygen: HistoryRecord | None = None
+        # What the newest record said when the last session ended: shown
+        # again once the strap has caught up, where it brought nothing newer.
+        self._held: dict[str, Any] = {}
         self._batch: _Batch | None = None
+        # The frames of a batch that came up short, with the token of its end
+        # marker: the strap sends the batch again until it is acknowledged.
+        self._pieces: tuple[bytes, dict[bytes, Packet]] | None = None
         # Strap time of the newest event applied, per kind of event. A stored
         # event that is older than what is already known changes nothing.
         self._event_times: dict[str, tuple[int, int]] = {}
@@ -750,6 +779,11 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                         },
                     )
                 self.state.clear_live_values()
+                if self.reads_stored_records:
+                    # The next session reads the records of the time in
+                    # between first. What the last record said is kept
+                    # aside, for a strap that has nothing newer.
+                    self._held.update(self.state.take_record_values())
                 # What the strap said about these is unknown again, so the
                 # stored copy of the last event may say it once more.
                 for kind in _STATE_EVENT_KINDS:
@@ -962,6 +996,8 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             await link.request(
                 Command.TOGGLE_REALTIME_HR, realtime_heart_rate_payload(True)
             )
+        if self.reads_stored_records:
+            await self._async_slow_down(client)
         # What the strap left unanswered while the session opened is not held
         # against it: from here on, silence means the link has gone quiet.
         link.unanswered = 0
@@ -979,6 +1015,30 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                             realtime_heart_rate_payload(False),
                             timeout=3.0,
                         )
+
+    async def _async_slow_down(self, client: BleakClient) -> None:
+        """Ask for a connection on which the strap sends less at a time.
+
+        A strap sends its stored records as fast as the link takes them. A
+        Bluetooth proxy takes them faster than it passes them on, and drops
+        what it cannot hold. With fewer connection events a second less
+        arrives at a time. One reading a second and a command now and then
+        need no more.
+        """
+        slow_down = getattr(client, "set_connection_params", None)
+        if slow_down is None:
+            return
+        try:
+            await slow_down(
+                HISTORY_CONNECTION_INTERVAL,
+                HISTORY_CONNECTION_INTERVAL,
+                0,
+                HISTORY_CONNECTION_TIMEOUT,
+            )
+        except (*_SESSION_ERRORS, ValueError) as err:
+            _LOGGER.debug(
+                "The connection to %s was not slowed down: %r", self.state.name, err
+            )
 
     async def _async_open_gen5(self, link: StrapLink) -> None:
         state = self.state
@@ -1074,7 +1134,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         markers: asyncio.Queue[tuple[HistoryMarker, _Batch | None]],
         disconnected: asyncio.Event,
     ) -> tuple[HistoryMarker, _Batch | None] | None:
-        """Wait for the next marker of a transfer; None after a second without one.
+        """Wait for the next marker of a transfer; None after a while without one.
 
         Raises as soon as the strap disconnects.
         """
@@ -1082,7 +1142,9 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         gone = asyncio.ensure_future(disconnected.wait())
         try:
             done, _ = await asyncio.wait(
-                {marker, gone}, timeout=1.0, return_when=asyncio.FIRST_COMPLETED
+                {marker, gone},
+                timeout=HISTORY_MARKER_WAIT,
+                return_when=asyncio.FIRST_COMPLETED,
             )
         finally:
             for task in (marker, gone):
@@ -1117,9 +1179,14 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         self._newest_record = None
         self._newest_oxygen = None
         started = self._history_rx = time.monotonic()
+        caught_up = False
         try:
             if await self._async_optional(link, Command.SEND_HISTORY, b"\x00") is None:
                 return
+            # How often in a row a batch has come up short, and whether it
+            # is to be asked for again.
+            short = 0
+            again = False
             while True:
                 received = await self._async_next_marker(markers, disconnected)
                 # A transfer can take minutes; a heart rate the strap has
@@ -1127,25 +1194,57 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 self._async_expire_heart_rate()
                 now = time.monotonic()
                 if received is None:
-                    if now - self._history_rx > HISTORY_IDLE_TIMEOUT:
+                    quiet = now - self._history_rx
+                    if again:
+                        # Not silence: the strap is left to stop repeating
+                        # the end of the batch. Then it sends the batch again
+                        # when asked.
+                        if quiet > HISTORY_REPEAT_QUIET:
+                            again = False
+                            if (
+                                await self._async_optional(
+                                    link, Command.SEND_HISTORY, b"\x00"
+                                )
+                                is None
+                            ):
+                                break
+                            self._history_rx = time.monotonic()
+                    elif quiet > HISTORY_IDLE_TIMEOUT:
                         await self._async_stop_transfer(link, "it went silent")
                         break
                     continue
                 marker, batch = received
                 if marker.kind == MetadataKind.BATCH_END:
                     if batch is None:
+                        if self._pieces is not None and self._pieces[0] == marker.token:
+                            # The strap repeats the end of a batch it is not
+                            # acknowledged for. This one is asked for again
+                            # once it has stopped.
+                            continue
                         # The end of a batch whose start was not seen here.
                         # The strap now waits for an acknowledgement that
                         # must not be given.
                         await self._async_stop_transfer(link, "a batch had no start")
                         break
-                    if not batch.holds(marker.count):
+                    if not self._async_complete(batch, marker):
                         self.state.count("history_incomplete_batches")
-                        await self._async_stop_transfer(
-                            link,
-                            f"{batch.frames} of {marker.count} frames of a batch arrived",
+                        short += 1
+                        reason = (
+                            f"{batch.frames} of {marker.count} frames of a batch "
+                            f"are here after {short} sendings"
                         )
-                        break
+                        await self._async_stop_transfer(link, reason)
+                        if (
+                            short >= HISTORY_BATCH_ATTEMPTS
+                            or now - started > HISTORY_MAX_DURATION
+                        ):
+                            break
+                        again = True
+                        continue
+                    if short:
+                        self.state.count("history_pieced_batches")
+                    short = 0
+                    self._pieces = None
                     self._async_take_batch(batch)
                     await link.request(
                         Command.ACKNOWLEDGE_HISTORY,
@@ -1157,11 +1256,32 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                         break
                 elif marker.kind == MetadataKind.COMPLETE:
                     self.state.last_sync = dt_util.utcnow()
+                    caught_up = True
                     break
         finally:
             self._history_markers = None
             self._batch = None
-            self._async_show_newest_record()
+            self._async_show_newest_record(caught_up)
+
+    @callback
+    def _async_complete(self, batch: _Batch, marker: HistoryMarker) -> bool:
+        """Return whether a batch is whole, with what earlier sendings brought.
+
+        Through a Bluetooth proxy a sending of a batch can lose frames, and
+        each sending loses others. The frames of a batch that came up short
+        are kept, and the strap sends the batch again: it is whole once as
+        many different frames are here as the strap announces.
+        """
+        if batch.holds(marker.count):
+            return True
+        if self._pieces is not None and self._pieces[0] == marker.token:
+            batch.packets = {**self._pieces[1], **batch.packets}
+        if len(batch.packets) > marker.count:
+            # More frames than the batch has: they are not all of this batch.
+            self._pieces = None
+            return False
+        self._pieces = (marker.token, batch.packets)
+        return len(batch.packets) == marker.count
 
     async def _async_stop_transfer(self, link: StrapLink, reason: str) -> None:
         """Tell the strap to stop sending. What it has left, it sends next time."""
@@ -1172,34 +1292,53 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
 
     @callback
     def _async_take_batch(self, batch: _Batch) -> None:
-        """Take in a batch that arrived whole, before it is acknowledged."""
-        self.state.count("history_records", batch.records)
-        for event in sorted(batch.events, key=lambda item: item.timestamp):
+        """Take in a batch that is whole, before it is acknowledged."""
+        events: list[StrapEvent] = []
+        records: list[HistoryRecord] = []
+        stored = 0
+        latest = time.time() + MAX_CLOCK_AHEAD
+        for packet in batch.packets.values():
+            if packet.packet_type == PacketType.EVENT:
+                if (event := parse_event(packet)) is not None:
+                    events.append(event)
+            elif packet.packet_type == PacketType.HISTORICAL_DATA:
+                stored += 1
+                record = parse_history_record(packet)
+                # A record stamped in the future was written while the
+                # strap's clock was wrong. It must not hold the place of the
+                # newest one.
+                if record is not None and record.timestamp <= latest:
+                    records.append(record)
+        self.state.count("history_records", stored)
+        events.sort(key=lambda item: item.timestamp)
+        for event in events[-MAX_BATCH_EVENTS:]:
             self._async_fill_event(event)
             self._async_apply_event(event, stored=True)
-        record = batch.newest
-        newest = self._newest_record
-        if record is not None and (
-            newest is None or record.timestamp >= newest.timestamp
-        ):
-            self._newest_record = record
-        records = sorted(batch.kept, key=lambda item: item.timestamp)
+        records.sort(key=lambda item: item.timestamp)
+        if records:
+            newest = self._newest_record
+            if newest is None or records[-1].timestamp >= newest.timestamp:
+                self._newest_record = records[-1]
+            measured = [record for record in records if record.blood_oxygen is not None]
+            known = self._newest_oxygen
+            if measured and (
+                known is None or measured[-1].timestamp >= known.timestamp
+            ):
+                self._newest_oxygen = measured[-1]
         if self.sleep is not None:
             self.sleep.add_many(records)
         if self.backfill is not None:
             self.backfill.async_add_records(records)
-        oxygen = batch.newest_oxygen
-        known = self._newest_oxygen
-        if oxygen is not None and (
-            known is None or oxygen.timestamp >= known.timestamp
-        ):
-            self._newest_oxygen = oxygen
-        if batch.events:
+        if events:
             self.async_update_listeners()
 
     @callback
-    def _async_show_newest_record(self) -> None:
-        """Show what the newest record of the transfer that just ended says."""
+    def _async_show_newest_record(self, caught_up: bool = False) -> None:
+        """Show what the newest record of the transfer that just ended says.
+
+        ``caught_up`` says that the strap has nothing more: what was shown
+        before the last session ended then stands, where nothing newer came.
+        """
         record, self._newest_record = self._newest_record, None
         oxygen, self._newest_oxygen = self._newest_oxygen, None
         state = self.state
@@ -1208,10 +1347,16 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             if state.blood_oxygen_at is None or measured >= state.blood_oxygen_at:
                 state.blood_oxygen = oxygen.blood_oxygen
                 state.blood_oxygen_at = measured
+                self._held.pop("blood_oxygen", None)
         if record is not None:
             recorded = dt_util.utc_from_timestamp(record.timestamp)
             if state.last_record is None or recorded >= state.last_record:
                 state.last_record = recorded
+                self._held = {
+                    name: value
+                    for name, value in self._held.items()
+                    if name == "blood_oxygen"
+                }
                 state.skin_temperature = record.skin_temperature_c
                 state.steps = record.steps
                 state.activity = record.activity
@@ -1226,6 +1371,11 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                         (),
                         max_age=2 * HISTORY_INTERVAL + HEART_RATE_MAX_AGE,
                     )
+        if caught_up and self._held:
+            for name, value in self._held.items():
+                if getattr(state, name) is None:
+                    setattr(state, name, value)
+            self._held = {}
         if (
             state.blood_oxygen is not None
             and state.blood_oxygen_at is not None
@@ -1268,7 +1418,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             if packet_type == PacketType.REALTIME_DATA:
                 self._batch.live_samples += 1
             else:
-                self._batch.frames += 1
+                self._batch.add(packet)
         if packet_type == PacketType.REALTIME_DATA:
             sample = parse_live_heart_rate(packet)
             if sample is not None:
@@ -1281,11 +1431,6 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             if channel is Channel.EVENTS:
                 self._async_apply_event(event, stored=False)
                 self.async_update_listeners()
-            elif self._batch is not None:
-                events = self._batch.events
-                events.append(event)
-                if len(events) > MAX_BATCH_EVENTS:
-                    del events[: len(events) - MAX_BATCH_EVENTS]
         elif packet_type == PacketType.METADATA:
             marker = parse_history_marker(packet)
             if marker is None or self._history_markers is None:
@@ -1299,23 +1444,6 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             else:
                 batch, self._batch = self._batch, None
             self._history_markers.put_nowait((marker, batch))
-        elif packet_type == PacketType.HISTORICAL_DATA and self._batch is not None:
-            self._batch.records += 1
-            record = parse_history_record(packet)
-            newest = self._batch.newest
-            # A record stamped in the future was written while the strap's
-            # clock was wrong. It must not hold the place of the newest one.
-            if record is None or record.timestamp > time.time() + MAX_CLOCK_AHEAD:
-                return
-            if newest is None or record.timestamp >= newest.timestamp:
-                self._batch.newest = record
-            if self.sleep is not None or self.backfill is not None:
-                self._batch.kept.append(record)
-            oxygen = self._batch.newest_oxygen
-            if record.blood_oxygen is not None and (
-                oxygen is None or record.timestamp >= oxygen.timestamp
-            ):
-                self._batch.newest_oxygen = record
 
     def _is_news(self, key: str, event: StrapEvent, *, stored: bool) -> bool:
         """Return whether an event says something new about its kind.

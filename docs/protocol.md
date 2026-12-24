@@ -235,6 +235,33 @@ strap  marker 3 (complete)
 The WHOOP app repeated this every few minutes. A batch that is not
 acknowledged is sent again in the next transfer.
 
+A strap that is not acknowledged for a batch repeats the end marker of it
+every two and a half seconds, three to five times. Until it has stopped it
+answers a request for its records and sends nothing; after that, a request
+makes it send the batch again from its start marker, with the same token.
+Seen in sessions with Home Assistant on a WHOOP 5.0, firmware `50.44.1.0`.
+
+A batch held 9 to 93 frames in the recordings, most often 60, and the strap
+sent 60 to a phone in a fifth of a second. While the strap was off the wrist
+its batches held console text and events and no records.
+
+### Through a Bluetooth proxy
+
+An ESPHome Bluetooth proxy on an ESP32 did not pass on a batch sent at that
+pace: of 52 frames the first 17 to 24 arrived, with no error on the link and
+a negotiated packet size of 247 bytes. Asked for a connection interval of
+400 ms, the proxy passed on most batches whole. One that came up short was
+missing other frames each time the strap sent it: four sendings of a batch of
+83 frames brought 67, 63, 77 and 65 of them, and together all 83. That held
+for every batch that was sent more than once.
+
+This integration therefore asks for a connection interval of 400 ms once a
+session is open, where the adapter or proxy takes such a request, keeps the
+frames of a batch that came up short, asks for the batch again once the strap
+has stopped repeating its end marker, and acknowledges the batch when as many
+different frames are in hand as the end marker announces. A batch of which
+frames stay missing after eight sendings is left for the next transfer.
+
 Marker (type 49):
 
 | Offset | Field |

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2, 2026-12-24
+
+- Stored records through an ESPHome Bluetooth proxy. Run on a WHOOP 5.0, firmware `50.44.1.0`: the strap sends a batch of some sixty frames at once, and the proxy passed on a third of them. Such a batch was never acknowledged, so through a proxy no stored record arrived and nothing was filled in. Three changes. In standalone mode with the stored records read, the integration asks for a connection interval of 400 ms, at which most batches arrive whole. A batch that came up short is asked for again once the strap has stopped repeating its end marker, and the frames of its sendings are put together, since other frames were missing each time. A batch is acknowledged when as many different frames are in hand as its end marker announces; after eight sendings it is left for the next transfer.
+- Filling in the time away, run on a strap. The wearer walked out of the proxy's reach for twelve minutes, took the strap off on the way and ran a stretch. Two minutes after the strap was back, the history of those minutes held the heart rate every ten seconds, off wrist and on wrist, the activity, the skin temperature and the steps: 809 records in 19 batches, two of them whole only after a second sending.
+- When a strap is back, the entities that come from its records read unknown until it has caught up. Before, they showed for a moment what they had shown before it left, which then stood in the history after the values of the time away: a step count that fell and rose again. Where the strap brings nothing newer, what they showed is shown again.
+- A new diagnostic counter, `history_pieced_batches`, next to `history_incomplete_batches`.
+- Protocol notes: what a strap does with a batch that is not acknowledged, and what a proxy passed on.
+
 ## 0.3.1, 2026-12-24
 
 - A strength workout, against the WHOOP app. A second wearer took the strap to a gym, and the app detected an activity by itself. Counting the strap's stored heart rate, second by second, over the activity gives the app's time in each of its six heart rate zones to the second, and its highest heart rate. The app's average is three beats below the mean of the same seconds. Its strain and calories are worked out by WHOOP and are not reproduced. The workout's 6,678 records and the app's figures are in the repository and the tests count the zones from them. Nothing in the integration's code changes.

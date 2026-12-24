@@ -12,7 +12,7 @@ generation. The last two are checked again for every strap when a test ends.
 
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import datetime as dt
 import logging
 import struct
@@ -41,6 +41,9 @@ from custom_components.whoop_ble.const import (
     StoredRecords,
 )
 from custom_components.whoop_ble.coordinator import (
+    HISTORY_BATCH_ATTEMPTS,
+    HISTORY_CONNECTION_INTERVAL,
+    HISTORY_CONNECTION_TIMEOUT,
     MAX_BATCH_EVENTS,
     MAX_CLOCK_AHEAD,
     WhoopCoordinator,
@@ -124,6 +127,11 @@ TRANSFER = (ABORT_HISTORY, SEND_HISTORY, ACKNOWLEDGE_HISTORY, DATA_RANGE)
 ASK_RANGE = (DATA_RANGE, b"\x00")
 ASK_RECORDS = (SEND_HISTORY, b"\x00")
 ABORT = (ABORT_HISTORY, b"\x00")
+# A batch that comes up short is asked for again, so often, before the
+# transfer is given up until the next one: each time the strap is told to
+# stop, and all but the last time asked for its records again.
+ATTEMPTS = HISTORY_BATCH_ATTEMPTS
+GIVEN_UP = [ABORT, ASK_RECORDS] * (ATTEMPTS - 1) + [ABORT]
 
 START_MARKER = marker_content(MetadataKind.BATCH_START)
 COMPLETE_MARKER = marker_content(MetadataKind.COMPLETE)
@@ -179,6 +187,8 @@ class _Sent:
     live_samples: int = 0
     # False once a frame of the batch did not arrive.
     arrived: bool = True
+    # The frames that did arrive.
+    contents: list[bytes] = field(default_factory=list)
 
 
 class HistoryStrap(SimStrap):
@@ -187,9 +197,10 @@ class HistoryStrap(SimStrap):
     def __init__(self, address: str, **kwargs: Any) -> None:
         super().__init__(address, **kwargs)
         # What happened, in order: "session", "transfer", "start", "end",
-        # "broken", "complete", "abort" and "acknowledged", with the token if
-        # any. "end" is the end marker of a batch that arrived whole, "broken"
-        # the end marker of any other.
+        # "pieced", "broken", "complete", "abort" and "acknowledged", with the
+        # token if any. "end" is the end marker of a batch that arrived whole,
+        # "pieced" that of a batch of which every frame has arrived in one
+        # sending or another, and "broken" the end marker of any other.
         self.journal: list[tuple[str, bytes]] = []
         # Called with the token when an acknowledgement is written, before
         # the strap acts on it.
@@ -214,6 +225,8 @@ class HistoryStrap(SimStrap):
         self.script: list[bytes] | None = None
         self._batches_sent = 0
         self._sent: _Sent | None = None
+        # The frames of each batch that arrived, over all its sendings.
+        self._pieces: dict[bytes, set[bytes]] = {}
 
     def connect(self, on_disconnect: Callable[[Any], None] | None) -> FakeClient:
         client = super().connect(on_disconnect)
@@ -233,6 +246,7 @@ class HistoryStrap(SimStrap):
                 sent.live_samples += 1
             else:
                 sent.frames += 1
+                sent.contents.append(bytes(content))
             return
         kind = content[2]
         if not arrives:
@@ -249,9 +263,19 @@ class HistoryStrap(SimStrap):
                 # Too short to be read as a marker.
                 return
             (count,) = struct.unpack_from("<I", content, 9)
+            batch_token = bytes(content[13:21])
             # A strap does not count the live samples that fall into a batch.
             whole = sent is not None and sent.arrived and count == sent.frames
-            self.journal.append(("end" if whole else "broken", bytes(content[13:21])))
+            if whole:
+                self.journal.append(("end", batch_token))
+            elif sent is None:
+                self.journal.append(("broken", batch_token))
+            else:
+                # Every frame of it may have arrived in one sending or another.
+                seen = self._pieces.setdefault(batch_token, set())
+                seen.update(sent.contents)
+                pieced = len(seen) == count
+                self.journal.append(("pieced" if pieced else "broken", batch_token))
             self._sent = None
         else:
             if kind == MetadataKind.COMPLETE:
@@ -334,8 +358,9 @@ def assert_acknowledgements_sound(strap: HistoryStrap) -> None:
 
     A batch counts when its start marker, all of its frames and its end
     marker were sent, and arrived, in the running transfer of the running
-    session. Batches are acknowledged in the order in which they ended, each
-    at most once, and none after the strap was told to stop.
+    session, or when that sending brought the last of its frames that no
+    earlier sending had. Batches are acknowledged in the order in which they
+    ended, each at most once, and none after the strap was told to stop.
     """
     started = False
     ended: list[bytes] = []
@@ -345,7 +370,7 @@ def assert_acknowledgements_sound(strap: HistoryStrap) -> None:
             ended.clear()
         elif what == "start":
             started = True
-        elif what == "end":
+        elif what in ("end", "pieced"):
             if started:
                 ended.append(value)
             started = False
@@ -543,6 +568,16 @@ def taken(
 def moment(timestamp: int) -> dt.datetime:
     """Return the time a strap means by a timestamp."""
     return dt_util.utc_from_timestamp(timestamp)
+
+
+def last_said(coordinator: WhoopCoordinator, name: str) -> Any:
+    """Return what the newest record said, shown or kept aside.
+
+    While a strap is away, and until it has caught up when it is back, what
+    its newest record said is kept aside and not shown.
+    """
+    value = getattr(coordinator.state, name)
+    return coordinator._held.get(name) if value is None else value
 
 
 def send_batch(strap: SimStrap, batch: Batch) -> None:
@@ -1496,14 +1531,17 @@ async def test_what_was_acknowledged_is_shown_when_the_transfer_is_stopped(
         strap.batches[1].announced = 2
     coordinator = await start(reading_entry())
     changes = async_capture_events(hass, EVENT_STATE_CHANGED)
-    await wait_for(lambda: ABORT in strap.commands)
+    # A batch that goes silent is given up at once; one that comes up short
+    # is asked for again a few times first.
+    stops = 1 if fault == "silent" else ATTEMPTS
+    await wait_for(lambda: numbers(strap).count(ABORT_HISTORY) == stops)
     await settle(hass)
 
     assert transfer_commands(strap) == [
         ASK_RANGE,
         ASK_RECORDS,
         acknowledgement(TOKEN_A),
-        ABORT,
+        *([ABORT] if fault == "silent" else GIVEN_UP),
     ]
     assert strap.acknowledged == [TOKEN_A]
     # The first batch is shown. Of the second nothing is, though its record
@@ -1520,7 +1558,7 @@ async def test_what_was_acknowledged_is_shown_when_the_transfer_is_stopped(
         assert taken(changes, hass, "steps") == ["100"]
         assert "history_incomplete_batches" not in coordinator.state.counters
     else:
-        assert coordinator.state.counters["history_incomplete_batches"] == 1
+        assert coordinator.state.counters["history_incomplete_batches"] == ATTEMPTS
 
 
 async def test_what_was_acknowledged_is_kept_when_the_strap_disconnects(
@@ -1539,9 +1577,11 @@ async def test_what_was_acknowledged_is_kept_when_the_strap_disconnects(
     strap.refuse_connections = True
     strap.drop()
     await wait_for(lambda: not coordinator.state.connected)
-    assert coordinator.state.steps == 100
-    assert coordinator.state.skin_temperature == 33.1
-    assert coordinator.state.activity == "walk"
+    # Kept aside while the strap is away, for when it is back.
+    assert coordinator.state.steps is None
+    assert last_said(coordinator, "steps") == 100
+    assert last_said(coordinator, "skin_temperature") == 33.1
+    assert last_said(coordinator, "activity") == "walk"
     assert coordinator.state.last_record == moment(now - 30)
     assert coordinator.state.counters == {
         "sessions": 1,
@@ -3134,18 +3174,19 @@ async def test_a_batch_that_did_not_arrive_whole_is_not_acknowledged(
     taps: list[dt.datetime] = []
     coordinator.async_add_double_tap_listener(taps.append)
     strap.release()
-    await wait_for(lambda: ABORT in strap.commands)
+    await wait_for(lambda: numbers(strap).count(ABORT_HISTORY) == ATTEMPTS)
     await settle(hass)
 
-    # No acknowledgement: the strap is told to stop, and keeps the batch.
-    assert transfer_commands(strap) == [ASK_RANGE, ASK_RECORDS, ABORT]
+    # No acknowledgement, however often the strap sends it: the same frames
+    # are missing every time. The strap is told to stop, and keeps the batch.
+    assert transfer_commands(strap) == [ASK_RANGE, ASK_RECORDS, *GIVEN_UP]
     assert strap.acknowledged == []
     assert strap.batches == [broken]
     assert coordinator.state.counters == {
         "sessions": 1,
-        "history_incomplete_batches": 1,
+        "history_incomplete_batches": ATTEMPTS,
     }
-    rejected = 1 if fault in ("damaged", "cut") else 0
+    rejected = ATTEMPTS if fault in ("damaged", "cut") else 0
     assert coordinator.diagnostics()["link"]["rejected_frames"] == rejected
     # Nothing of it is shown, and its events were not applied.
     assert coordinator.state.steps is None
@@ -3165,7 +3206,7 @@ async def test_a_batch_that_did_not_arrive_whole_is_not_acknowledged(
     assert transfer_commands(strap) == [
         ASK_RANGE,
         ASK_RECORDS,
-        ABORT,
+        *GIVEN_UP,
         ASK_RANGE,
         ASK_RECORDS,
         acknowledgement(TOKEN_A),
@@ -3174,7 +3215,7 @@ async def test_a_batch_that_did_not_arrive_whole_is_not_acknowledged(
     assert strap.batches == []
     assert coordinator.state.counters == {
         "sessions": 1,
-        "history_incomplete_batches": 1,
+        "history_incomplete_batches": ATTEMPTS,
         "history_records": 3,
         "history_batches": 1,
         "double_taps": 1,
@@ -3194,14 +3235,14 @@ async def test_an_incomplete_batch_stops_the_transfer_behind_the_batches_before_
     strap = network.add(HistoryStrap(STRAP_ADDRESS))
     strap.batches = [first, broken, third]
     coordinator = await start(reading_entry())
-    await wait_for(lambda: ABORT in strap.commands)
+    await wait_for(lambda: numbers(strap).count(ABORT_HISTORY) == ATTEMPTS)
     await settle(hass)
 
     assert transfer_commands(strap) == [
         ASK_RANGE,
         ASK_RECORDS,
         acknowledgement(TOKEN_A),
-        ABORT,
+        *GIVEN_UP,
     ]
     assert strap.acknowledged == [TOKEN_A]
     # The strap still has the batch that was incomplete and the one after.
@@ -3211,7 +3252,7 @@ async def test_an_incomplete_batch_stops_the_transfer_behind_the_batches_before_
         "sessions": 1,
         "history_records": 1,
         "history_batches": 1,
-        "history_incomplete_batches": 1,
+        "history_incomplete_batches": ATTEMPTS,
     }
     assert coordinator.state.last_sync is None
 
@@ -3220,8 +3261,299 @@ async def test_an_incomplete_batch_stops_the_transfer_behind_the_batches_before_
     await wait_for(lambda: coordinator.state.last_sync is not None)
     assert strap.acknowledged == [TOKEN_A, TOKEN_B, TOKEN_C]
     assert state_of(hass, "sensor", "steps") == "300"
-    assert coordinator.state.counters["history_incomplete_batches"] == 1
+    assert coordinator.state.counters["history_incomplete_batches"] == ATTEMPTS
     assert coordinator.state.counters["history_batches"] == 3
+
+
+async def test_a_strap_that_is_back_shows_nothing_old_until_it_has_caught_up(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(TOKEN_A, [record_content(now - 900, steps=43, skin_raw=3310)])
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    await settle(hass)
+    assert state_of(hass, "sensor", "steps") == "43"
+    assert state_of(hass, "sensor", "skin_temperature") == "33.1"
+
+    # The strap goes away, and is back with the records of the time away,
+    # which take a moment to arrive.
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
+    strap.hold = True
+    strap.batches = [
+        Batch(TOKEN_B, [record_content(now - 600 + 60 * minute, steps=100 * minute)])
+        for minute in range(1, 8)
+    ]
+    strap.drop()
+    await wait_for(
+        lambda: strap.connections == 2 and strap.commands[-1:] == [ASK_RECORDS]
+    )
+    await settle(hass)
+    assert coordinator.state.connected
+    # Not what it said before it left: that would stand in the history
+    # after the values of the time away, a step count falling and rising.
+    assert state_of(hass, "sensor", "steps") == "unknown"
+    assert state_of(hass, "sensor", "skin_temperature") == "unknown"
+    assert state_of(hass, "sensor", "activity") == "unknown"
+
+    strap.release()
+    await wait_for(lambda: coordinator.state.steps == 700)
+    await settle(hass)
+    assert taken(changes, hass, "steps") == ["unavailable", "unknown", "700"]
+    assert coordinator._held == {}
+
+
+async def test_a_strap_that_is_back_with_nothing_newer_shows_what_it_showed(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(
+            TOKEN_A,
+            [record_content(now - 30, steps=43, skin_raw=3310, activity=1)],
+        )
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    await settle(hass)
+    synced = coordinator.state.last_sync
+
+    # Off the wrist a strap stores no records: it is back with none.
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
+    strap.batches = []
+    strap.drop()
+    await wait_for(lambda: coordinator.state.last_sync != synced)
+    await settle(hass)
+
+    assert strap.connections == 2
+    assert taken(changes, hass, "steps") == ["unavailable", "unknown", "43"]
+    assert state_of(hass, "sensor", "skin_temperature") == "33.1"
+    assert state_of(hass, "sensor", "activity") == "walk"
+    assert coordinator._held == {}
+
+
+async def test_what_a_strap_showed_stays_aside_while_its_records_do_not_arrive(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [Batch(TOKEN_A, [record_content(now - 900, steps=43)])]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    await settle(hass)
+
+    # Back, with a batch of which a frame is lost every time it is sent.
+    newer = [record_content(now - 60 + index, index=index) for index in range(3)]
+    strap.batches = [Batch(TOKEN_B, newer, lost=[{1} for _ in range(ATTEMPTS)])]
+    strap.drop()
+    await wait_for(lambda: numbers(strap).count(ABORT_HISTORY) == ATTEMPTS)
+    await settle(hass)
+    # The transfer was given up. The strap has more, so the old count is
+    # still not shown.
+    assert state_of(hass, "sensor", "steps") == "unknown"
+    assert coordinator._held["steps"] == 43
+
+    # The next transfer brings the batch whole.
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: strap.acknowledged[-1:] == [TOKEN_B])
+    await wait_for(lambda: coordinator.state.steps is not None)
+    await settle(hass)
+    assert state_of(hass, "sensor", "steps") == str(coordinator.state.steps)
+    assert coordinator.state.last_record == moment(now - 58)
+    assert coordinator._held == {}
+
+
+def six_frames(now: int) -> list[bytes]:
+    """Return the frames of a batch: two events and four records."""
+    return [
+        event_content(EventId.CHARGING_ON, now - 20),
+        event_content(EventId.WRIST_ON, now - 18),
+        *(
+            record_content(now - 30 + index, index=index, steps=100 + index)
+            for index in range(4)
+        ),
+    ]
+
+
+async def test_a_batch_that_loses_other_frames_each_time_is_pieced_together(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    # As through a Bluetooth proxy: of six frames four arrive, then four
+    # others. Together they are all six.
+    batch = Batch(TOKEN_A, six_frames(now), lost=[{1, 4}, {0, 2}])
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [batch]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    await settle(hass)
+
+    # Asked for once more, and acknowledged once every frame had been seen.
+    assert transfer_commands(strap) == [
+        ASK_RANGE,
+        ASK_RECORDS,
+        ABORT,
+        ASK_RECORDS,
+        acknowledgement(TOKEN_A),
+    ]
+    assert strap.acknowledged == [TOKEN_A]
+    assert strap.batches == []
+    assert coordinator.state.counters == {
+        "sessions": 1,
+        "history_incomplete_batches": 1,
+        "history_pieced_batches": 1,
+        "history_records": 4,
+        "history_batches": 1,
+    }
+    # Every record and both events count, whichever sending brought them.
+    assert state_of(hass, "sensor", "steps") == "103"
+    assert coordinator.state.last_record == moment(now - 27)
+    assert state_of(hass, "binary_sensor", "charging") == "on"
+
+
+async def test_a_batch_takes_as_many_sendings_as_it_needs(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    # Each sending brings two frames of six, and the last the two that were
+    # still missing.
+    batch = Batch(
+        TOKEN_A,
+        six_frames(now),
+        lost=[{2, 3, 4, 5}, {0, 1, 4, 5}, {0, 1, 4, 5}, {0, 1, 2, 3}],
+    )
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [batch]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert transfer_commands(strap) == [
+        ASK_RANGE,
+        ASK_RECORDS,
+        *([ABORT, ASK_RECORDS] * 3),
+        acknowledgement(TOKEN_A),
+    ]
+    assert coordinator.state.counters["history_incomplete_batches"] == 3
+    assert coordinator.state.counters["history_pieced_batches"] == 1
+    assert coordinator.state.counters["history_records"] == 4
+
+
+async def test_a_batch_is_asked_for_again_only_once_the_strap_has_stopped_repeating(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    # A strap that is not acknowledged repeats the end of the batch a few
+    # times, and takes no request for the batch until it has stopped.
+    strap.end_repeats = 4
+    strap.batches = [Batch(TOKEN_A, six_frames(now), lost=[{3}, {5}])]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert strap.ignored_requests == 0
+    assert transfer_commands(strap) == [
+        ASK_RANGE,
+        ASK_RECORDS,
+        ABORT,
+        ASK_RECORDS,
+        acknowledgement(TOKEN_A),
+    ]
+    # The repeated end markers ended nothing and were not counted.
+    assert coordinator.state.counters["history_incomplete_batches"] == 1
+    assert coordinator.state.counters["history_batches"] == 1
+    assert state_of(hass, "sensor", "steps") == "103"
+
+
+async def test_the_pieces_of_one_batch_are_not_counted_towards_another(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    now = int(time.time())
+    # The first batch loses the same frame every time, and is given up.
+    stuck = Batch(TOKEN_A, six_frames(now), lost=[{0} for _ in range(ATTEMPTS)])
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [stuck]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: numbers(strap).count(ABORT_HISTORY) == ATTEMPTS)
+    await settle(hass)
+    assert strap.acknowledged == []
+
+    # The strap now has another batch of six, which comes up short once.
+    # What is left of the first must not fill it up.
+    other = [
+        record_content(now - 10 + index, index=50 + index, steps=500 + index)
+        for index in range(6)
+    ]
+    strap.batches = [Batch(TOKEN_B, other, lost=[{0, 1, 2, 3, 4}])]
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert strap.acknowledged == [TOKEN_B]
+    assert coordinator.state.counters["history_records"] == 6
+    assert coordinator.state.counters["history_pieced_batches"] == 1
+    assert state_of(hass, "sensor", "steps") == "505"
+
+
+async def test_a_whole_batch_with_two_frames_alike_is_acknowledged(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    record = record_content(now - 5, steps=77)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [Batch(TOKEN_A, [record, record, record_content(now - 4)])]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    # As many frames arrived as the strap announced: nothing to ask again.
+    assert transfer_commands(strap) == [
+        ASK_RANGE,
+        ASK_RECORDS,
+        acknowledgement(TOKEN_A),
+    ]
+    assert "history_incomplete_batches" not in coordinator.state.counters
+
+
+async def test_a_strap_whose_records_are_read_is_asked_for_a_slower_connection(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    # 400 ms between connection events, a supervision timeout of 6 s.
+    assert (HISTORY_CONNECTION_INTERVAL, HISTORY_CONNECTION_TIMEOUT) == (320, 600)
+    assert strap.connection_params == [(320, 320, 0, 600)]
+
+
+@pytest.mark.parametrize("mode", [Mode.BROADCAST, Mode.STANDALONE])
+async def test_a_strap_whose_records_are_not_read_keeps_its_connection_as_it_is(
+    hass: HomeAssistant, network: SimNetwork, start: Start, audit: Audit, mode: Mode
+) -> None:
+    audit.stored_records = False
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    await start(strap_entry(mode=mode))
+    await settle(hass)
+
+    assert strap.connection_params == []
+
+
+async def test_a_connection_that_cannot_be_slowed_down_is_used_as_it_is(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.refuses_connection_params = True
+    strap.batches = [Batch(TOKEN_A, [record_content(now - 5, steps=321)])]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert len(strap.connection_params) == 1
+    assert strap.acknowledged == [TOKEN_A]
+    assert state_of(hass, "sensor", "steps") == "321"
+    assert strap.connections == 1
 
 
 async def test_a_batch_that_never_arrives_whole_is_never_acknowledged(
@@ -3233,19 +3565,21 @@ async def test_a_batch_that_never_arrives_whole_is_never_acknowledged(
     strap.batches = [broken]
     coordinator = await start(reading_entry())
     counters = coordinator.state.counters
-    await wait_for(lambda: numbers(strap).count(ABORT_HISTORY) == 1)
+    await wait_for(lambda: numbers(strap).count(ABORT_HISTORY) == ATTEMPTS)
 
-    for aborts in (2, 3):
+    for transfers in (2, 3):
         clock.advance(HISTORY_INTERVAL + 1)
         await wait_for(
-            lambda aborts=aborts: numbers(strap).count(ABORT_HISTORY) == aborts
+            lambda transfers=transfers: (
+                numbers(strap).count(ABORT_HISTORY) == transfers * ATTEMPTS
+            )
         )
     await settle(hass)
-    assert transfer_commands(strap) == [ASK_RANGE, ASK_RECORDS, ABORT] * 3
+    assert transfer_commands(strap) == [ASK_RANGE, ASK_RECORDS, *GIVEN_UP] * 3
     assert strap.acknowledged == []
     assert strap.batches == [broken]
     assert coordinator.state.steps is None
-    assert counters == {"sessions": 1, "history_incomplete_batches": 3}
+    assert counters == {"sessions": 1, "history_incomplete_batches": 3 * ATTEMPTS}
     assert strap.connections == 1
 
 
@@ -3463,7 +3797,8 @@ async def test_a_silent_transfer_is_aborted_while_live_heart_rate_keeps_arriving
         strap.send_live_heart_rate(60 + sent % 5)
         await asyncio.sleep(0.02)
     assert ABORT in strap.commands
-    assert sent >= 10
+    # More than one sample arrived within the time a transfer may stay silent.
+    assert sent >= 3
     assert coordinator.state.counters["heart_rate_samples"] == sent
     assert transfer_commands(strap) == [ASK_RANGE, ASK_RECORDS, ABORT]
     assert strap.acknowledged == []
@@ -3684,9 +4019,9 @@ async def test_an_acknowledgement_that_fails_ends_the_session_and_the_batch_retu
     assert ABORT not in strap.commands
     assert strap.acknowledged == []
     assert len(strap.batches) == 1
-    # The batch had been taken in before, and is shown. Its record was
+    # The batch had been taken in before, and is not lost. Its record was
     # counted each time, the batch never.
-    assert coordinator.state.steps == 321
+    assert last_said(coordinator, "steps") == 321
     assert coordinator.state.counters["history_records"] >= 2
     assert "history_batches" not in coordinator.state.counters
     assert coordinator.state.last_sync is None
