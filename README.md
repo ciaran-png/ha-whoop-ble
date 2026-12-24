@@ -16,7 +16,7 @@ Assistant itself needs no cloud connection, login or API key.
     <img src="docs/images/dashboard-light.png" alt="Home Assistant dashboard with heart rate, heart rate variability, skin temperature, steps, battery and a buzz button for a WHOOP strap" width="860">
   </picture>
   <br>
-  <sub>All screenshots show a simulated strap and PowerPack with made-up values. The double tap and the charging state in them have not been seen on real hardware.</sub>
+  <sub>All screenshots show a simulated strap and PowerPack with made-up values. The double tap and the charging changes themselves were recorded from a real strap: see <a href="#how-well-is-it-tested">How well is it tested?</a></sub>
 </p>
 
 > [!IMPORTANT]
