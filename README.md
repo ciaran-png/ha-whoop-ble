@@ -85,7 +85,8 @@ machine has not been tried.
 | What | Result |
 | --- | --- |
 | Discovery | Advertisements of the strap and the PowerPack, received through the proxy, started the setup flows |
-| Broadcast mode | Sessions of two to thirty minutes on both firmware versions, while the strap stayed connected to the WHOOP app: one heart rate reading a second, battery, model, hardware and firmware revision |
+| Broadcast mode | Sessions of two to twenty minutes on both firmware versions, while the strap stayed connected to the WHOOP app: one heart rate reading a second, battery, model, hardware and firmware revision |
+| Lost connections | Over two hours in the evening, with the wearer moving in and out of reach of the proxy, the connection was lost 21 times, for between 6 seconds and 11 minutes. Home Assistant reconnected by itself each time |
 | Beat intervals and heart rate variability | The strap sends beat intervals with the heart rate while the wearer keeps still, and hardly any during movement. Over the longest run of back-to-back readings (39 seconds) they add up to the clock within 1.3 % when read as 1/1024 s, the unit of the Bluetooth heart rate service, against 3.7 % when read as milliseconds. At rest the integration showed 57 ms; the same intervals computed by hand give 59 ms |
 | Off the wrist | The strap reports a heart rate of 0, which is shown as unknown |
 | A strap that restarts | When the strap restarted after its firmware update, Home Assistant reconnected by itself after 16 seconds |
@@ -112,16 +113,14 @@ were connected.
 
 **Not checked on hardware yet**
 
-- **Standalone mode as a whole, driven by Home Assistant.** Every exchange it
-  makes was recorded from the strap, but the recordings were made with other
-  software. If the strap refuses a command until the link is encrypted, Home
-  Assistant asks its Bluetooth stack to pair with it; that is untested.
-- **Double tap, charging, on wrist and PowerPack attached in Home Assistant.**
-  The strap pushes each of these the moment it happens: seven double taps,
-  taking the strap off and putting it on, and attaching and removing the
-  PowerPack were all recorded that way. What Home Assistant does with them is
-  tested against those recordings, but has not run live, because that needs
-  standalone mode.
+- **Home Assistant holding a standalone session with a real strap.** Every
+  exchange of that mode was recorded from the strap, double taps, charging,
+  on-wrist and PowerPack changes included (seven double taps, the strap
+  taken off and put on, the PowerPack attached and removed), and the tests
+  replay those recordings. The recordings were made with the WHOOP app on
+  the other end, though, not Home Assistant. That one step is still open. If
+  the strap refuses a command until the link is encrypted, Home Assistant
+  asks its Bluetooth stack to pair with it; that is untested too.
 - **Rest state** (`wake`, `still`, `sleep`, `up`). The bits were 0 in every
   recorded record and the labels are unconfirmed; the sensor is disabled by
   default.
@@ -138,16 +137,15 @@ The test suite runs on Home Assistant 2026.10.4 and 2026.12.3.
 
 This is a first release of ongoing work, and nothing below is a promise. What
 is hardware-verified today, on the retail `WG50_r45` strap (firmware
-`50.38.1.0`) and its PowerPack (firmware `3.30.7.0`), is listed in the
-section above.
+`50.38.1.0` and `50.44.1.0`) and its PowerPack (firmware `3.30.7.0`), is
+listed in the section above.
 
 An overnight recording of the same strap is being made on the night of
 2026-12-23 to 2026-12-24, to look at what daytime recordings cannot show:
 
 1. **Beat intervals through a night and heart rate variability.** How densely
-   the strap sends intervals during low-motion sleep, whether its own stream
-   and stored records carry them too, and how the value computed here
-   compares with the app's morning figure.
+   the strap sends intervals during low-motion sleep, and how the value
+   computed here compares with the app's morning figure.
 2. **Sleep.** What the rest-state bits of the stored records, and the bytes
    next to them, do at sleep onset, at wake-ups and through the night.
 3. **Optical and blood oxygen records.** In the evening the strap wrote a
