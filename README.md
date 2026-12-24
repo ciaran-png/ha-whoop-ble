@@ -192,7 +192,8 @@ time, and asleep or awake 86 % of the time; the strap's own sleep state
 manages 70 % on the latter. Deep sleep is the weak part: found about half
 the time. The night's records and the app's timeline are in the repository,
 and the tests replay them. It is one night of one wearer, with nothing held
-back to test on: an estimate, and labelled as one.
+back to test on: an estimate, and labelled as one. For scale, an Amazfit
+Helio Strap on the other wrist put the same night at 6 h 23 min of sleep.
 [docs/sleep-estimate.md](docs/sleep-estimate.md) has the method, the full
 comparison and what it does not show.
 

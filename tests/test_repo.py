@@ -1482,7 +1482,7 @@ def test_integration_files() -> None:
 def test_license_is_mit() -> None:
     text = (REPO / "LICENSE").read_text(encoding="utf-8")
     assert text.startswith("MIT License\n")
-    assert "Copyright (c) 2026 ha-whoop-ble contributors" in text
+    assert "Copyright (c) 2026 Ciarán Trevino" in text
 
 
 @pytest.mark.parametrize(

@@ -95,6 +95,31 @@ the estimate two minutes at a time, as a strap would, and check what follows
 The app's timeline was read off its sleep screen, to about three quarters of
 a minute.
 
+### A second wrist
+
+An Amazfit Helio Strap was worn on the other wrist the same night. Its own
+record of the night, read with
+[ha-amazfit-helio-ble](https://github.com/ciaran-png/ha-amazfit-helio-ble),
+next to the two above:
+
+| | Estimate | WHOOP app | Amazfit Helio Strap |
+| --- | ---: | ---: | ---: |
+| Asleep | 01:07 to 07:57 | 01:10 to 07:55 | 00:42 to 08:05 |
+| Hours of sleep | 5 h 24 min | 5 h 28 min | 6 h 23 min |
+| Awake | 85 min | 77 min | 60 min |
+| Light | 183 min | 189 min | 263 min |
+| Deep | 54 min | 56 min | 61 min |
+| REM | 88 min | 83 min | 59 min |
+| Resting heart rate | 55.0 bpm | 54 bpm | 53 bpm, its baseline |
+| Heart rate variability | 44.8 ms | 49 ms | 50 ms |
+| Respiratory rate | 15.8 a minute | 16.1 a minute | 16.6 a minute |
+| Skin temperature | 34.87 °C | not shown | 34.87 °C |
+
+The two products differ from each other by more than the estimate differs
+from the app: half an hour on when sleep began, 74 minutes of light sleep
+and 24 of REM. The Amazfit's 00:42 is the minute the WHOOP strap's own sleep
+state went from `wake` to `still`. None of the three is a sleep laboratory.
+
 Stretch by stretch, over the 819 half minutes that either called sleep, with
 a stretch outside one of the two sleeps counted as awake there:
 
