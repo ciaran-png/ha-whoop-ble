@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2, 2026-12-23
+
+- Standalone mode: a strap that has been paired with a phone pairs only while it is in pairing mode, as seen on a WHOOP 5.0 that refused to pair with Home Assistant. A refusal now raises a repair notice that says how to put the strap in pairing mode (tap its top rapidly until the LED on its side pulses blue), and Home Assistant asks again every half minute for ten minutes, then every five minutes, where it used to ask every few seconds. Pairing with a strap in pairing mode has not been tried yet.
+
 ## 0.1.1, 2026-12-23
 
 - Standalone mode: a strap that is paired with a phone lets only a paired connection subscribe to its own service, as seen on a WHOOP 5.0. The integration now asks Home Assistant's Bluetooth stack to pair when the strap refuses, where it used to give up and try again. Whether a strap accepts that pairing has not been tried yet.

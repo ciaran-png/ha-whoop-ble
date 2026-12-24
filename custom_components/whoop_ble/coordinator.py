@@ -54,7 +54,7 @@ from .const import (
     Mode,
     StoredRecords,
 )
-from .link import CommandError, CommandTimeoutError, StrapLink
+from .link import CommandError, CommandTimeoutError, PairingRefusedError, StrapLink
 from .models import PacketLog, WhoopState
 from .protocol import (
     HELLO_REVISIONS,
@@ -129,6 +129,11 @@ MAX_EVENTS_KEPT = 64
 # The kinds of event that set a state which is unknown again once a session
 # has ended.
 _STATE_EVENT_KINDS = ("charging", "powerpack", "worn")
+# A strap that refuses to pair is asked again soon at first, so that the
+# moment its wearer puts it in pairing mode is not missed, and seldom later.
+PAIRING_RETRY_SOON = 30.0
+PAIRING_RETRY_LATER = 300.0
+PAIRING_SOON_ATTEMPTS = 20
 # Seconds before a strap without the heart rate service is tried again.
 BROADCAST_OFF_RETRY = 300.0
 # Seconds before a PowerPack that could not be read is tried again, at first.
@@ -246,6 +251,8 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         # The events the strap pushed of late, per kind. Each comes back as a
         # stored copy, which changes nothing, whatever was pushed after it.
         self._events_pushed: dict[str, deque[tuple[int, int]]] = {}
+        # How often in a row the strap has refused to pair.
+        self._pairing_refusals = 0
 
     async def _async_update_data(self) -> WhoopState:
         """Return the state as it is: nothing is fetched on request."""
@@ -392,12 +399,11 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
-        # The notice is about a session that no longer exists.
-        ir.async_delete_issue(
-            self.hass,
-            DOMAIN,
-            f"heart_rate_broadcast_off_{self.config_entry.entry_id}",
-        )
+        # The notices are about a session that no longer exists.
+        for notice in ("heart_rate_broadcast_off", "pairing_refused"):
+            ir.async_delete_issue(
+                self.hass, DOMAIN, f"{notice}_{self.config_entry.entry_id}"
+            )
 
     @callback
     def _async_advertisement(
@@ -653,6 +659,15 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                         retry_in = BROADCAST_OFF_RETRY
                 else:
                     await self._async_serve_standalone(client, disconnected)
+            except PairingRefusedError as err:
+                _LOGGER.debug("%s refused to pair: %s", self.state.name, err)
+                self._pairing_refusals += 1
+                self._async_report_pairing(refused=True)
+                retry_in = (
+                    PAIRING_RETRY_SOON
+                    if self._pairing_refusals <= PAIRING_SOON_ATTEMPTS
+                    else PAIRING_RETRY_LATER
+                )
             except _SESSION_ERRORS as err:
                 _LOGGER.debug("Session with %s ended: %r", self.state.name, err)
             except Exception:
@@ -686,6 +701,9 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             backoff = min(RECONNECT_MAX, backoff * 2)
 
     def _async_session_open(self) -> None:
+        if self._pairing_refusals:
+            self._pairing_refusals = 0
+            self._async_report_pairing(refused=False)
         self.state.connected = True
         self.state.count("sessions")
         self._session_opened_at = time.monotonic()
@@ -738,6 +756,23 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                     await disconnected.wait()
             self._async_expire_heart_rate()
         return True
+
+    @callback
+    def _async_report_pairing(self, refused: bool) -> None:
+        """Say, or stop saying, that the strap has to be put in pairing mode."""
+        issue_id = f"pairing_refused_{self.config_entry.entry_id}"
+        if not refused:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="pairing_refused",
+            translation_placeholders={"name": self.state.name},
+        )
 
     @callback
     def _async_report_broadcast(self, available: bool) -> None:

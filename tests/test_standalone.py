@@ -2105,6 +2105,58 @@ async def test_a_strap_paired_with_a_phone_is_paired_before_it_is_listened_to(
         assert coordinator.state.connected
 
 
+async def test_a_strap_that_refuses_to_pair_is_asked_again_and_reported(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    issue_registry: ir.IssueRegistry,
+) -> None:
+    """Seen on a WHOOP 5.0 paired with a phone: it pairs only in pairing mode."""
+    strap = network.add(SimStrap(STRAP_ADDRESS))
+    strap.refuses_unpaired_subscriptions = True
+    strap.accepts_pairing = False
+    inject_service_info(hass, STRAP_SERVICE_INFO)
+    entry = standalone_entry()
+    issue_id = f"pairing_refused_{entry.entry_id}"
+    # How long the session task asks to wait each time, without the wait.
+    pauses: list[float] = []
+    pause = WhoopCoordinator._async_pause
+
+    async def _pause(
+        self: WhoopCoordinator, seconds: float, *, until_seen: bool = False
+    ) -> None:
+        pauses.append(seconds)
+        await pause(self, 0.01, until_seen=until_seen)
+
+    with patch.object(WhoopCoordinator, "_async_pause", _pause):
+        await setup_entry(hass, entry)
+        coordinator = entry.runtime_data
+        await wait_for(lambda: strap.pairing_refusals >= 23)
+        # Asked again every half minute twenty times, then every five minutes.
+        assert pauses[:23] == [30.0] * 20 + [300.0] * 3
+        assert not coordinator.state.connected
+        assert strap.commands == []
+        issue = issue_registry.async_get_issue(DOMAIN, issue_id)
+        assert issue is not None
+        assert issue.translation_key == "pairing_refused"
+        assert issue.translation_placeholders == {"name": coordinator.state.name}
+
+        # The wearer puts the strap in pairing mode: the next attempt pairs,
+        # the session opens and the notice goes.
+        strap.accepts_pairing = True
+        await wait_for(lambda: coordinator.state.connected)
+        await wait_for(lambda: coordinator.state.battery is not None)
+        assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
+        assert coordinator.state.battery == 87.1
+        assert strap.clients[0].paired
+
+    # A notice that is still there goes when the entry is unloaded.
+    coordinator._async_report_pairing(refused=True)
+    assert issue_registry.async_get_issue(DOMAIN, issue_id) is not None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
+
+
 async def test_a_strap_that_wants_pairing_is_paired_once_and_the_write_repeated(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:

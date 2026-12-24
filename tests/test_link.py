@@ -25,6 +25,7 @@ from custom_components.whoop_ble.const import COMMAND_TIMEOUT
 from custom_components.whoop_ble.link import (
     CommandError,
     CommandTimeoutError,
+    PairingRefusedError,
     StrapLink,
 )
 from custom_components.whoop_ble.protocol import (
@@ -156,6 +157,22 @@ class UnpairedClient(CountingClient):
 
     async def pair(self) -> None:
         self.pair_calls += 1
+
+
+class RefusedClient(CountingClient):
+    """A connection to a strap that is not in pairing mode: it refuses to pair."""
+
+    async def pair(self) -> None:
+        self.pair_calls += 1
+        raise BleakError("Pairing failed due to error: 82")
+
+
+class DeclinedClient(CountingClient):
+    """A connection of a Bluetooth stack that reports a failed pairing as False."""
+
+    async def pair(self) -> bool:  # type: ignore[override]
+        self.pair_calls += 1
+        return False
 
 
 class NoPairingClient(CountingClient):
@@ -1385,6 +1402,30 @@ async def test_every_wording_of_the_refusal_leads_to_pairing(
     assert (await made.link.request(Command.GET_BATTERY_LEVEL, b"\x00")).ok
     assert made.client.pair_calls == 1
     assert len(made.strap.refusals) == 1
+
+
+@pytest.mark.parametrize(
+    ("client_class", "message"),
+    [
+        (RefusedClient, "Pairing failed due to error: 82"),
+        (DeclinedClient, "The strap did not pair"),
+    ],
+    ids=["refused", "declined"],
+)
+async def test_a_strap_that_refuses_to_pair_is_told_apart(
+    rig: RigFactory, client_class: type[CountingClient], message: str
+) -> None:
+    """As a WHOOP 5.0 that is paired with a phone and not in pairing mode."""
+    strap = LockedStrap(STRAP_ADDRESS, "Insufficient authentication")
+    made = await rig(strap, client_class=client_class)
+    with pytest.raises(PairingRefusedError, match=message):
+        await made.link.request(Command.GET_BATTERY_LEVEL, b"\x00")
+    assert made.client.pair_calls == 1
+    # The refused write was not repeated, and no command reached the strap.
+    assert len(strap.refusals) == 1
+    assert strap.commands == []
+    # It is a command error, so a session ends on it as on any other.
+    assert issubclass(PairingRefusedError, CommandError)
 
 
 async def test_pairing_is_attempted_once_only(rig: RigFactory) -> None:

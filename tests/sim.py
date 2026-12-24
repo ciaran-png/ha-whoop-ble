@@ -249,6 +249,10 @@ class FakeClient:
         await self._device.written(self, uuid, bytes(data))
 
     async def pair(self) -> None:
+        if not self._device.accepts_pairing:
+            # As a WHOOP 5.0 that was not in pairing mode answered a proxy.
+            self._device.pairing_refusals += 1
+            raise BleakError("Pairing failed due to error: 82")
         self.paired = True
 
     async def clear_cache(self) -> bool:
@@ -283,6 +287,9 @@ class SimDevice:
         # How often a client was told to forget the services it remembers.
         self.caches_cleared = 0
         self.refuse_connections = False
+        # A strap pairs only while it is in pairing mode.
+        self.accepts_pairing = True
+        self.pairing_refusals = 0
         self.values: dict[str, bytes] = {}
 
     @property

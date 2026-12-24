@@ -17,7 +17,7 @@
           "mode": "Mode"
         },
         "data_description": {
-          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental: a strap that is paired with a phone asks Home Assistant to pair with it first, and that has not been tried yet. Do not use the WHOOP app with the same strap at the same time."
+          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental. A strap that has been paired with a phone must be put in pairing mode first: tap its top rapidly until the LED on its side pulses blue. Do not use the WHOOP app with the same strap at the same time."
         }
       },
       "standalone": {
@@ -52,7 +52,7 @@
           "mode": "Mode"
         },
         "data_description": {
-          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental: a strap that is paired with a phone asks Home Assistant to pair with it first, and that has not been tried yet. Do not use the WHOOP app with the same strap at the same time."
+          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental. A strap that has been paired with a phone must be put in pairing mode first: tap its top rapidly until the LED on its side pulses blue. Do not use the WHOOP app with the same strap at the same time."
         }
       },
       "standalone": {
@@ -155,6 +155,10 @@
     "heart_rate_broadcast_off": {
       "title": "Heart Rate Broadcast is off on {name}",
       "description": "{name} does not offer the Bluetooth heart rate service, so Home Assistant cannot read its heart rate.\n\nTurn on Heart Rate Broadcast for the strap in the WHOOP app. Home Assistant tries again every five minutes."
+    },
+    "pairing_refused": {
+      "title": "{name} has to be put in pairing mode",
+      "description": "{name} lets only a paired connection use its own service, and it refused to pair with Home Assistant. A strap pairs only while it is in pairing mode.\n\nTap the top of the strap rapidly until the LED on its side pulses blue. Home Assistant asks again every half minute for the first ten minutes, then every five minutes; reload the integration to start over.\n\nWhether a strap keeps its pairing with a phone when it pairs with Home Assistant has not been tried. Standalone mode is meant for a strap that is not used with the WHOOP app."
     }
   },
   "exceptions": {

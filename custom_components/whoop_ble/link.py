@@ -50,6 +50,13 @@ class CommandTimeoutError(CommandError):
     """Raised when the strap does not answer a command."""
 
 
+class PairingRefusedError(CommandError):
+    """Raised when the strap wants a paired link and refuses to pair.
+
+    A strap pairs only while it is in pairing mode.
+    """
+
+
 class StrapLink:
     """Sends commands to a strap and hands on what the strap sends."""
 
@@ -137,9 +144,13 @@ class StrapLink:
             self._paired = True
             _LOGGER.debug("The strap asked for an encrypted link; pairing")
             try:
-                await self._client.pair()
+                paired = await self._client.pair()
             except NotImplementedError:
                 raise err from None
+            except BleakError as refused:
+                raise PairingRefusedError(str(refused)) from refused
+            if paired is False:
+                raise PairingRefusedError("The strap did not pair") from err
             await action()
 
     def _notify_handler(self, channel: Channel) -> Callable[[object, bytearray], None]:

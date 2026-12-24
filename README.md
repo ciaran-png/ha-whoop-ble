@@ -110,12 +110,12 @@ were connected.
   on-wrist and PowerPack changes included (seven double taps, the strap
   taken off and put on, the PowerPack attached and removed), and the tests
   replay those recordings. The recordings were made with the WHOOP app on
-  the other end, though, not Home Assistant. A first attempt from
-  Home Assistant, with the strap still paired with the WHOOP app, showed
-  that such a strap lets only a paired connection use its own service. The
-  integration now asks Home Assistant's Bluetooth stack to pair with the
-  strap when that happens. Whether the strap accepts that pairing, and what
-  it does to the one with the phone, has not been tried.
+  the other end, though, not Home Assistant. Two attempts from
+  Home Assistant, with the strap paired with the WHOOP app, showed that
+  such a strap lets only a paired connection use its own service, and that
+  it refuses to pair while it is not in pairing mode; its pairing with the
+  phone was not affected. Pairing with a strap that is in pairing mode, and
+  whether its pairing with a phone survives that, has not been tried.
 - **Rest state** (`wake`, `still`, `sleep`, `up`). The bits were 0 in every
   recorded record and the labels are unconfirmed; the sensor is disabled by
   default.
@@ -268,6 +268,14 @@ and whether to ask for a live heart rate.
   second while it is connected. With it off, the heart rate comes from the
   stored records every two minutes, or not at all if those stay on the
   strap, and there is no heart rate variability.
+
+**Pairing.** A strap that has never been paired with a phone lets any
+connection use its own service. One that has been paired lets only a paired
+connection do so, and pairs only while it is in pairing mode: tap the top of
+the strap rapidly until the LED on its side pulses blue. Home Assistant asks
+the strap to pair when it has to, and raises a repair notice while the strap
+refuses. It asks again every half minute for the first ten minutes, then
+every five minutes.
 
 ## Entities
 
@@ -472,6 +480,11 @@ the author's own hardware. It contains no code, firmware or keys from WHOOP.
   *Connectivity* sensor and the signal strength shown during setup: below
   about -85 dBm connections become unreliable. An ESPHome proxy needs
   `active: true` and a free connection.
+- **"Has to be put in pairing mode" repair notice.** In standalone mode a
+  strap that has been paired with a phone refused to pair with
+  Home Assistant. Tap the top of the strap rapidly until the LED on its side
+  pulses blue; Home Assistant asks again within half a minute. See
+  [Choosing the mode](#choosing-the-mode).
 - **Heart rate variability stays unknown.** It needs beat intervals, and the
   strap sends hardly any while the wrist moves. Keep still for a minute.
 - **Skin temperature, steps and activity are missing.** They exist only in
@@ -549,11 +562,11 @@ real device; the recordings in `tests/fixtures/` have theirs replaced.
 Broadcast mode has been run from Home Assistant on a real WHOOP 5.0 through
 an ESPHome Bluetooth proxy, next to the WHOOP app. Standalone mode is built
 from sessions recorded between that strap and the WHOOP app, and its tests
-replay them; Home Assistant itself has not yet held such a session with a
-real strap, because a strap that is paired with a phone asks for pairing
-first and that step has not been tried. Standalone mode is experimental
-until it has. [How well is it tested?](#how-well-is-it-tested) has the
-details.
+replay them. Home Assistant itself has not yet held such a session with a
+real strap: a strap that is paired with a phone has to be put in pairing
+mode first, and that step has not been tried. Standalone mode is
+experimental until it has. [How well is it tested?](#how-well-is-it-tested)
+has the details.
 
 ## License and disclaimer
 
