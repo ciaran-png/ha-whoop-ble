@@ -19,15 +19,6 @@ Assistant itself needs no cloud connection, login or API key.
   <sub>All screenshots show a simulated strap and PowerPack with made-up values. The double tap and the charging changes themselves were recorded from a real strap: see <a href="#how-well-is-it-tested">How well is it tested?</a></sub>
 </p>
 
-> [!IMPORTANT]
-> **Where this stands.** Broadcast mode has been run from Home Assistant on a
-> real WHOOP 5.0 through an ESPHome Bluetooth proxy, next to the WHOOP app.
-> Standalone mode is built from sessions recorded between that strap and the
-> WHOOP app, and its tests replay them. The one step still open is
-> Home Assistant itself holding a standalone session with a real strap.
-> Until then, treat standalone mode as experimental, and read
-> [How well is it tested?](#how-well-is-it-tested) before relying on anything.
-
 ## Contents
 
 - [Two ways to use a strap](#two-ways-to-use-a-strap)
@@ -46,6 +37,7 @@ Assistant itself needs no cloud connection, login or API key.
 - [Troubleshooting](#troubleshooting)
 - [Help verify your strap](#help-verify-your-strap)
 - [Development](#development)
+- [Where this stands](#where-this-stands)
 - [License and disclaimer](#license-and-disclaimer)
 
 ## Two ways to use a strap
@@ -118,9 +110,12 @@ were connected.
   on-wrist and PowerPack changes included (seven double taps, the strap
   taken off and put on, the PowerPack attached and removed), and the tests
   replay those recordings. The recordings were made with the WHOOP app on
-  the other end, though, not Home Assistant. That one step is still open. If
-  the strap refuses a command until the link is encrypted, Home Assistant
-  asks its Bluetooth stack to pair with it; that is untested too.
+  the other end, though, not Home Assistant. A first attempt from
+  Home Assistant, with the strap still paired with the WHOOP app, showed
+  that such a strap lets only a paired connection use its own service. The
+  integration now asks Home Assistant's Bluetooth stack to pair with the
+  strap when that happens. Whether the strap accepts that pairing, and what
+  it does to the one with the phone, has not been tried.
 - **Rest state** (`wake`, `still`, `sleep`, `up`). The bits were 0 in every
   recorded record and the labels are unconfirmed; the sensor is disabled by
   default.
@@ -548,6 +543,17 @@ both. `tests/sim.py` holds simulated devices, including one that answers with
 the frames of a recorded session. `scripts/audit_no_secrets.py` fails if a
 file contains a hardware address, a serial number or another identifier of a
 real device; the recordings in `tests/fixtures/` have theirs replaced.
+
+## Where this stands
+
+Broadcast mode has been run from Home Assistant on a real WHOOP 5.0 through
+an ESPHome Bluetooth proxy, next to the WHOOP app. Standalone mode is built
+from sessions recorded between that strap and the WHOOP app, and its tests
+replay them; Home Assistant itself has not yet held such a session with a
+real strap, because a strap that is paired with a phone asks for pairing
+first and that step has not been tried. Standalone mode is experimental
+until it has. [How well is it tested?](#how-well-is-it-tested) has the
+details.
 
 ## License and disclaimer
 

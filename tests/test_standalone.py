@@ -2082,6 +2082,29 @@ async def test_the_same_double_tap_arriving_again_does_not_fire_twice(
 # --- Pairing, service table, generation ------------------------------------
 
 
+async def test_a_strap_paired_with_a_phone_is_paired_before_it_is_listened_to(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    """Seen on a WHOOP 5.0: it refuses a subscription to an unpaired link."""
+    strap = network.add(SimStrap(STRAP_ADDRESS))
+    strap.refuses_unpaired_subscriptions = True
+    paired: list[FakeClient] = []
+    pair = FakeClient.pair
+
+    async def _pair(client: FakeClient) -> None:
+        paired.append(client)
+        await pair(client)
+
+    with patch.object(FakeClient, "pair", _pair):
+        coordinator = await start(standalone_entry())
+        # Paired once, at the first refusal, and the session opened as usual.
+        assert len(paired) == 1
+        assert strap.clients == paired
+        assert numbers(strap) == [*OPENING, LIVE_HEART_RATE]
+        assert coordinator.state.battery == 87.1
+        assert coordinator.state.connected
+
+
 async def test_a_strap_that_wants_pairing_is_paired_once_and_the_write_repeated(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:

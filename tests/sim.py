@@ -234,6 +234,12 @@ class FakeClient:
         self._require_connection()
         if self.services.get_characteristic(uuid) is None:
             raise BleakError(f"Characteristic {uuid} was not found")
+        if not self.paired and uuid in self._device.paired_only:
+            # As a WHOOP 5.0 that is paired with a phone answered.
+            raise BleakError(
+                "Bluetooth GATT Error handle=2462 error=5 "
+                "description=Insufficient authentication"
+            )
         self.subscriptions[uuid] = callback
 
     async def write_gatt_char(
@@ -278,6 +284,11 @@ class SimDevice:
         self.caches_cleared = 0
         self.refuse_connections = False
         self.values: dict[str, bytes] = {}
+
+    @property
+    def paired_only(self) -> tuple[str, ...]:
+        """Return the characteristics only a paired link may subscribe to."""
+        return ()
 
     def service_table(self) -> dict[str, list[str]]:
         raise NotImplementedError
@@ -409,6 +420,9 @@ class SimStrap(SimDevice):
         self.failing: set[int] = set()
         self.silent: set[int] = set()
         self.wants_pairing = False
+        # A strap that is paired with a phone lets only a paired link
+        # subscribe to its own characteristics.
+        self.refuses_unpaired_subscriptions = False
         self._sending: list[Batch] = []
         self.values.update(
             {
@@ -439,6 +453,12 @@ class SimStrap(SimDevice):
             UUID_GEN4_EVENTS,
             UUID_GEN4_DATA,
         )
+
+    @property
+    def paired_only(self) -> tuple[str, ...]:
+        if not self.refuses_unpaired_subscriptions:
+            return ()
+        return self._uuids[2:]
 
     def service_table(self) -> dict[str, list[str]]:
         service, command, replies, events, data = self._uuids

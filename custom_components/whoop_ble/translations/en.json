@@ -17,7 +17,7 @@
           "mode": "Mode"
         },
         "data_description": {
-          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental and has not yet been run against a real strap. Do not use the WHOOP app with the same strap at the same time."
+          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental: a strap that is paired with a phone asks Home Assistant to pair with it first, and that has not been tried yet. Do not use the WHOOP app with the same strap at the same time."
         }
       },
       "standalone": {
@@ -52,7 +52,7 @@
           "mode": "Mode"
         },
         "data_description": {
-          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental and has not yet been run against a real strap. Do not use the WHOOP app with the same strap at the same time."
+          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental: a strap that is paired with a phone asks Home Assistant to pair with it first, and that has not been tried yet. Do not use the WHOOP app with the same strap at the same time."
         }
       },
       "standalone": {

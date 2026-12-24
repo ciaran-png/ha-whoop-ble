@@ -5,7 +5,7 @@ and battery services and never writes to the strap.
 """
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 import logging
 
 from bleak import BleakClient
@@ -111,9 +111,36 @@ class StrapLink:
                 future.set_exception(CommandError(reason))
 
     async def start(self) -> None:
-        """Subscribe to everything the strap sends."""
+        """Subscribe to everything the strap sends.
+
+        A strap that has been paired with a phone refuses this to a link that
+        is not encrypted: seen on a WHOOP 5.0.
+        """
         for uuid, channel in self._channels.items():
-            await self._client.start_notify(uuid, self._notify_handler(channel))
+            handler = self._notify_handler(channel)
+            await self._with_pairing(
+                lambda uuid=uuid, handler=handler: self._client.start_notify(
+                    uuid, handler
+                )
+            )
+
+    async def _with_pairing(self, action: Callable[[], Awaitable[None]]) -> None:
+        """Do something the strap may refuse until the link is encrypted.
+
+        If it does, pair once and do it again.
+        """
+        try:
+            await action()
+        except BleakError as err:
+            if self._paired or not _wants_pairing(err):
+                raise
+            self._paired = True
+            _LOGGER.debug("The strap asked for an encrypted link; pairing")
+            try:
+                await self._client.pair()
+            except NotImplementedError:
+                raise err from None
+            await action()
 
     def _notify_handler(self, channel: Channel) -> Callable[[object, bytearray], None]:
         reassembler = self._reassemblers[channel]
@@ -195,20 +222,11 @@ class StrapLink:
         return reply
 
     async def _write(self, frame: bytes) -> None:
-        try:
-            await self._client.write_gatt_char(self._command_uuid, frame, response=True)
-        except BleakError as err:
-            if self._paired or not _wants_pairing(err):
-                raise
-            # A strap may refuse commands until the link is encrypted. Whether
-            # one does has not been seen.
-            self._paired = True
-            _LOGGER.debug("The strap asked for an encrypted link; pairing")
-            try:
-                await self._client.pair()
-            except NotImplementedError:
-                raise err from None
-            await self._client.write_gatt_char(self._command_uuid, frame, response=True)
+        await self._with_pairing(
+            lambda: self._client.write_gatt_char(
+                self._command_uuid, frame, response=True
+            )
+        )
 
 
 def _wants_pairing(err: BleakError) -> bool:
