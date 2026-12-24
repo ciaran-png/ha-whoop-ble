@@ -217,7 +217,13 @@ GEN5_HAPTIC_EFFECTS = bytes([47, 152, 0, 0, 0, 0, 0, 0])
 MAX_BUZZ_PULSES = 8
 
 ACTIVITY_LABELS: dict[int, str] = {0: "still", 1: "walk", 2: "run"}
+# The names the strap's own diagnostic text gives its four states.
 REST_STATE_LABELS: dict[int, str] = {0: "wake", 1: "still", 2: "sleep", 3: "up"}
+# The byte that holds a blood oxygen reading holds status codes the rest of
+# the time. Those seen were 4, 8, 16, 20, 40, 132 and 168; the readings seen
+# were 92 to 98.
+BLOOD_OXYGEN_MIN = 70
+BLOOD_OXYGEN_MAX = 100
 
 # Heart rate interval limits used when computing heart rate variability.
 RR_MIN_MS = 300

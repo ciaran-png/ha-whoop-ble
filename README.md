@@ -23,7 +23,7 @@ Assistant itself needs no cloud connection, login or API key.
 
 - [Two ways to use a strap](#two-ways-to-use-a-strap)
 - [How well is it tested?](#how-well-is-it-tested)
-- [Active hardware research: overnight sleep and remaining telemetry roadmap](#active-hardware-research-overnight-sleep-and-remaining-telemetry-roadmap)
+- [A night on the wrist](#a-night-on-the-wrist)
 - [Screenshots](#screenshots)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -50,7 +50,7 @@ You choose a mode when you add a strap, and can change it later under
 | **For** | A strap you use with the WHOOP app | A strap the WHOOP app no longer connects to |
 | **How** | Home Assistant connects next to the app and reads the standard Bluetooth heart rate and battery services | Home Assistant talks to the strap in place of the app |
 | **You need** | *Heart Rate Broadcast* turned on for the strap in the WHOOP app | The strap paired with Home Assistant, see [Pairing](#choosing-the-mode) |
-| **You get** | Heart rate once a second, heart rate variability, battery, and whether the strap is connected | The same, plus on-wrist, charging, PowerPack attached, battery voltage, a double tap event, a wrist buzz, and optionally skin temperature, steps and activity |
+| **You get** | Heart rate once a second, heart rate variability, battery, and whether the strap is connected | The same, plus on-wrist, charging, PowerPack attached, battery voltage, a double tap event, a wrist buzz, and optionally skin temperature, steps, activity, the strap's own sleep state and blood oxygen |
 | **Sent to the strap** | No commands | A short list of commands, see [What is sent to the strap](#what-is-sent-to-the-strap) |
 | **WHOOP app** | Keeps its connection: the strap serves the app and Home Assistant at once | Loses its connection: a strap keeps one pairing at a time, and pairing with Home Assistant ends the one with the phone |
 
@@ -58,9 +58,11 @@ The Wireless PowerPack is its own Bluetooth device. Home Assistant finds it
 separately and reads its battery level every half hour while it is in range.
 
 Standalone mode reads the strap's own sensors. It does not provide WHOOP's
-Recovery, Strain or Sleep scores: nothing the strap sent in the recordings
-carries them. If you want those in Home Assistant, an integration that uses
-WHOOP's developer API is the tool for that; this one works next to it.
+Recovery, Strain or Sleep scores, or its sleep stages: nothing the strap sent
+in the recordings carries them. If you want those in Home Assistant, an
+integration that uses WHOOP's developer API is the tool for that; this one
+works next to it. What the strap itself records through a night is in
+[A night on the wrist](#a-night-on-the-wrist).
 
 ## How well is it tested?
 
@@ -93,7 +95,7 @@ machine has not been tried.
 
 **Recorded from hardware, replayed in the tests**
 
-The repository contains nine sanitized files from seven recordings
+The repository contains ten sanitized files from eight recordings
 (`tests/fixtures/`). The tests feed them to the integration as if a strap
 were connected.
 
@@ -108,6 +110,7 @@ were connected.
 | Double tap, on wrist, charging and PowerPack attached, each pushed by the strap the moment it happened, and stored as a copy that comes back when the stored records are next read | A session between the strap (firmware `50.44.1.0`) and the WHOOP app, with the wearer tapping the strap, taking it off, and attaching the PowerPack at noted times |
 | Beat intervals in the strap's own stream and stored records | The same session: the numbers are identical to those of the standard heart rate service for the same seconds |
 | The session opening of firmware `50.44.1.0` | The same session |
+| The strap's sleep state, blood oxygen, and a burst of the pulse waveform it stores | Stored records from a night's session between the strap and the WHOOP app: the seconds around each change of the sleep state, three blood oxygen measurements, and one forty-second burst |
 
 **Not checked on hardware yet**
 
@@ -115,11 +118,13 @@ were connected.
   standalone sessions above left the records on the strap. Reading and
   acknowledging them is tested by replaying the recorded session between
   the strap and the WHOOP app, in which the integration sends the same 40
-  acknowledgements the app sent.
+  acknowledgements the app sent. The sleep state and blood oxygen come from
+  those records too: they were decoded from a night's recording and are
+  replayed in the tests.
 - **Standalone mode with the live heart rate switched off.**
-- **Rest state** (`wake`, `still`, `sleep`, `up`). The bits were 0 in every
-  recorded record and the labels are unconfirmed; the sensor is disabled by
-  default.
+- **Blood oxygen against another device.** The readings are from one night,
+  and the WHOOP app showed no blood oxygen figure for that night to compare
+  them with.
 - **WHOOP MG.** According to protocol research it uses the same Bluetooth
   service as the 5.0. Not tested.
 - **WHOOP 4.0.** Implemented from protocol research, with no hardware and no
@@ -129,32 +134,65 @@ were connected.
 
 The test suite runs on Home Assistant 2026.10.4 and 2026.12.3.
 
-## Active hardware research: overnight sleep and remaining telemetry roadmap
+## A night on the wrist
 
-This is a first release of ongoing work, and nothing below is a promise. What
-is hardware-verified today, on the retail `WG50_r45` strap (firmware
-`50.38.1.0` and `50.44.1.0`) and its PowerPack (firmware `3.30.7.0`), is
-listed in the section above.
+The strap was worn through the night of 2026-12-23 to 2026-12-24, on
+firmware `50.44.1.0`, with the WHOOP app connected. It wrote one record a
+second; the 27,989 records the app read from it that night, none missing,
+were compared with what the app showed in the morning. One night and one
+wearer: what follows is what was seen, not a promise.
 
-An overnight recording of the same strap is being made on the night of
-2026-12-23 to 2026-12-24, to look at what daytime recordings cannot show:
+**What the strap itself records**
 
-1. **Beat intervals through a night and heart rate variability.** How densely
-   the strap sends intervals during low-motion sleep, and how the value
-   computed here compares with the app's morning figure.
-2. **Sleep.** What the rest-state bits of the stored records, and the bytes
-   next to them, do at sleep onset, at wake-ups and through the night.
-3. **Optical and blood oxygen records.** In the evening the strap wrote a
-   second kind of record, in bursts of forty every twenty minutes or so. This
-   release does not decode it. What it and any other kind hold, at night in
-   particular, is open.
-4. **Firmware changes.** The strap updated itself from `50.38.1.0` to
-   `50.44.1.0` during the evening. The newer firmware answers a newer
-   revision of the command that opens a session, which the integration now
-   tries first. Whatever else differs is still to be checked.
+- **Sleep state.** Every record carries one of four states. The strap's own
+  diagnostic text names them `wake`, `still`, `sleep` and `up`, and logs each
+  change. It went from `wake` to `still` when the wearer lay down, on to
+  `sleep`, to `up` when the wearer stirred or got out of bed, and back. It is
+  coarser than the app's sleep stages. The app counted 5 h 28 min of sleep
+  from 01:10; the strap went to `sleep` 43 minutes after that, said `sleep`
+  for 69 % of the time the app counted as sleep, and stayed on `up` for about
+  80 minutes that the app showed as awake and then REM. When the strap said
+  `sleep`, the app agreed 90 % of the time.
+- **Blood oxygen.** While its state is `sleep`, the strap measures for half a
+  minute every twenty minutes. Ten of that night's eleven measurements ended
+  on a reading, between 94 and 98 %. The app showed no blood oxygen figure
+  for the night to compare them with.
+- **A pulse waveform.** Every twenty minutes or so, asleep or not, the strap
+  stores forty seconds of its optical signal at 25 samples a second. The
+  pulse counted from each of the night's 24 bursts is within 3 bpm of the
+  stored heart rate in 18 of them, with a median difference of 1 bpm. The
+  integration does not use these records.
 
-Until those are decoded and checked, the entities that depend on them stay
-out, disabled by default, or marked as unverified.
+The sleep state and blood oxygen are sensors of standalone mode, see
+[Entities](#entities).
+
+**What the app shows that the strap does not send**
+
+Sleep stages, and the night's heart rate variability, resting heart rate and
+respiratory rate, are in none of the strap's records. What they can be
+worked out from is: heart rate, beat intervals and movement, second by
+second. Computed from that night's records, for comparison:
+
+| | From the strap's records | WHOOP app |
+| --- | --- | --- |
+| Heart rate variability | 47 ms: RMSSD of the beat intervals while the strap said `sleep` | 49 ms |
+| Resting heart rate | 55 bpm: mean heart rate while the strap said `sleep` | 54 bpm |
+| Respiratory rate | 16.2 a minute: from the beat intervals, median of five-minute stretches | 16.1 a minute |
+
+These are not entities. Whether they hold on other nights and other wearers
+is not known.
+
+**Still open**
+
+1. More nights, to see whether the comparison above holds, and whether sleep
+   stages can be estimated from the records.
+2. Blood oxygen against another device.
+3. Reading the stored records from Home Assistant on a strap, see
+   [How well is it tested?](#how-well-is-it-tested).
+4. Several fields of the stored record that change with movement or with the
+   optical sensor's settings. [docs/protocol.md](docs/protocol.md) lists
+   them.
+5. WHOOP MG and WHOOP 4.0.
 
 ## Screenshots
 
@@ -217,8 +255,8 @@ All of these are from a simulated strap and PowerPack.
 2. Install **WHOOP BLE** and restart Home Assistant.
 
 The integration is not in the HACS default list yet. It will be proposed
-there once the overnight records are decoded and more than one strap has been
-checked; until then it is added as a custom repository.
+there once more than one strap has been checked; until then it is added as a
+custom repository.
 
 ### Manual
 
@@ -325,7 +363,8 @@ With **Read them here and clear them from the strap**:
 | Steps | Sensor | The strap's running step count. It starts over shortly after the strap is put on |
 | Activity | Sensor | Still, walking or running |
 | Movement | Sensor, g | Acceleration with gravity removed. Disabled |
-| Rest state | Sensor | Awake, still, asleep or up. Unconfirmed, disabled |
+| Sleep state | Sensor | The strap's own state: awake, still, asleep, or up (moving again after sleep). Coarser than the app's sleep stages, see [A night on the wrist](#a-night-on-the-wrist) |
+| Blood oxygen | Sensor, % | The newest reading. The strap measures for half a minute every twenty minutes while its sleep state is asleep; a reading it has not repeated within 25 minutes reads unknown |
 | Last sync | Sensor, time | When the stored records were last read to the end. Diagnostic |
 
 ### PowerPack
@@ -450,6 +489,10 @@ asks its Bluetooth stack to pair with the strap. This is untested.
   a few seconds every half hour.
 - **Not WHOOP's numbers.** Heart rate variability is computed here from beat
   intervals over two minutes. It is not the figure the WHOOP app shows.
+- **Sleep state and blood oxygen come with the stored records.** They are
+  read every two minutes, in standalone mode, and only with the stored
+  records read here. They are what the strap decides by itself, not the
+  sleep stages of the WHOOP app.
 - **Steps** are the strap's own running count, which starts over shortly
   after the strap is put on and when it restarts. Home Assistant treats it as
   a counter that can start over. On two walks of 100 counted steps the strap
@@ -582,7 +625,8 @@ Both modes have been run from Home Assistant on a real WHOOP 5.0 through an
 ESPHome Bluetooth proxy: broadcast mode next to the WHOOP app, and standalone
 mode with the strap paired with Home Assistant. Reading and clearing the
 stored records has been replayed from recordings and not yet run on the
-strap. WHOOP MG and WHOOP 4.0 are untested.
+strap; the sleep state and blood oxygen, which come from those records, were
+decoded from a night's recording of the same strap. WHOOP MG and WHOOP 4.0 are untested.
 [How well is it tested?](#how-well-is-it-tested) has the details.
 
 ## License and disclaimer

@@ -113,7 +113,8 @@ SKIN_TEMPERATURE = "sensor.whoop_0001_skin_temperature"
 STEPS = "sensor.whoop_0001_steps"
 ACTIVITY = "sensor.whoop_0001_activity"
 MOVEMENT = "sensor.whoop_0001_movement"
-REST_STATE = "sensor.whoop_0001_rest_state"
+REST_STATE = "sensor.whoop_0001_sleep_state"
+BLOOD_OXYGEN = "sensor.whoop_0001_blood_oxygen"
 LAST_SYNC = "sensor.whoop_0001_last_sync"
 SIGNAL_STRENGTH = "sensor.whoop_0001_signal_strength"
 POWERPACK_BATTERY = "sensor.whoop_powerpack_0001_battery"
@@ -945,6 +946,8 @@ async def test_app_session_transcript(hass: HomeAssistant, network: SimNetwork) 
         SKIN_TEMPERATURE: "27.63",
         STEPS: "89",
         ACTIVITY: "still",
+        REST_STATE: "wake",
+        BLOOD_OXYGEN: STATE_UNKNOWN,
         LAST_SYNC: coordinator.state.last_sync.isoformat(timespec="seconds"),
     }
     assert registered(hass, entry) == {
@@ -963,7 +966,8 @@ async def test_app_session_transcript(hass: HomeAssistant, network: SimNetwork) 
         STEPS: True,
         ACTIVITY: True,
         MOVEMENT: False,
-        REST_STATE: False,
+        REST_STATE: True,
+        BLOOD_OXYGEN: True,
         LAST_SYNC: True,
         SIGNAL_STRENGTH: False,
     }

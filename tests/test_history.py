@@ -23,6 +23,7 @@ from unittest.mock import patch
 import pytest
 
 from custom_components.whoop_ble.const import (
+    BLOOD_OXYGEN_MAX_AGE,
     CONF_GENERATION,
     CONF_KIND,
     CONF_LIVE_HEART_RATE,
@@ -89,6 +90,7 @@ from .sim import (
     SimStrap,
     event_content,
     live_heart_rate_content,
+    load_fixture,
     marker_content,
     record_content,
     token,
@@ -1084,6 +1086,204 @@ async def test_an_older_batch_does_not_move_the_sensors_back(
     assert state_of(hass, "sensor", "steps") == "500"
     assert state_of(hass, "sensor", "skin_temperature") == "33.5"
     assert coordinator.state.last_record == moment(now - 10)
+
+
+# --- Blood oxygen and the rest state ---------------------------------------
+
+
+async def test_a_blood_oxygen_reading_reaches_its_sensor(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    # While it measures, the strap fills the byte with status codes until it
+    # has a reading. The records after the half minute have none.
+    codes_then_readings = [20, 132, 16, 95, 96, 96]
+    strap.batches = [
+        Batch(
+            TOKEN_A,
+            [
+                record_content(now - 40 + second, rest_state=2, oxygen=value)
+                for second, value in enumerate(codes_then_readings)
+            ]
+            + [record_content(now - 30, rest_state=2)],
+        )
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert state_of(hass, "sensor", "blood_oxygen") == "96"
+    assert state_of(hass, "sensor", "rest_state") == "sleep"
+    assert coordinator.state.blood_oxygen == 96
+    assert coordinator.state.blood_oxygen_at == moment(now - 35)
+    assert coordinator.state.last_record == moment(now - 30)
+    assert strap.acknowledged == [TOKEN_A]
+
+
+@pytest.mark.parametrize("code", [0, 4, 8, 20, 40, 69, 101, 132, 168])
+async def test_a_status_code_in_place_of_a_reading_is_not_shown(
+    hass: HomeAssistant, network: SimNetwork, start: Start, code: int
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(TOKEN_A, [record_content(now - 5, rest_state=2, oxygen=code)])
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert state_of(hass, "sensor", "blood_oxygen") == "unknown"
+    assert coordinator.state.blood_oxygen is None
+    assert coordinator.state.blood_oxygen_at is None
+    assert state_of(hass, "sensor", "rest_state") == "sleep"
+
+
+async def test_the_newest_reading_of_a_transfer_is_the_one_shown(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(TOKEN_A, [record_content(now - 30, rest_state=2, oxygen=97)]),
+        # An older batch that comes later does not take its place.
+        Batch(TOKEN_B, [record_content(now - 600, rest_state=2, oxygen=93)]),
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert state_of(hass, "sensor", "blood_oxygen") == "97"
+    assert coordinator.state.blood_oxygen_at == moment(now - 30)
+    assert strap.acknowledged == [TOKEN_A, TOKEN_B]
+
+
+async def test_a_reading_stamped_in_the_future_is_not_shown(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(
+            TOKEN_A,
+            [
+                record_content(now - 5, rest_state=2),
+                record_content(now + MAX_CLOCK_AHEAD + 60, rest_state=2, oxygen=96),
+            ],
+        )
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert state_of(hass, "sensor", "blood_oxygen") == "unknown"
+    assert coordinator.state.last_record == moment(now - 5)
+
+
+async def test_a_reading_stands_until_the_strap_would_have_measured_again(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    """The strap measures every twenty minutes while it has the wearer asleep."""
+    now = int(time.time())
+    measured = now - 3600
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(TOKEN_A, [record_content(measured, rest_state=2, oxygen=95)])
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    assert state_of(hass, "sensor", "blood_oxygen") == "95"
+
+    # Records up to twenty-five minutes newer leave it standing.
+    synced = coordinator.state.last_sync
+    still_current = measured + int(BLOOD_OXYGEN_MAX_AGE)
+    strap.batches = [Batch(TOKEN_B, [record_content(still_current, rest_state=2)])]
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync != synced)
+    assert state_of(hass, "sensor", "blood_oxygen") == "95"
+    assert coordinator.state.last_record == moment(still_current)
+
+    # A record newer than that, and the strap has let a measurement pass.
+    synced = coordinator.state.last_sync
+    strap.batches = [Batch(TOKEN_C, [record_content(still_current + 1, rest_state=3)])]
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync != synced)
+    assert state_of(hass, "sensor", "blood_oxygen") == "unknown"
+    assert state_of(hass, "sensor", "rest_state") == "up"
+    # When it was measured is kept: an older reading must not come back.
+    assert coordinator.state.blood_oxygen_at == moment(measured)
+
+    # The next measurement is shown again.
+    synced = coordinator.state.last_sync
+    again = bytes.fromhex("1111111122222222")
+    strap.batches = [
+        Batch(again, [record_content(still_current + 600, rest_state=2, oxygen=97)])
+    ]
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync != synced)
+    assert state_of(hass, "sensor", "blood_oxygen") == "97"
+    assert strap.acknowledged == [TOKEN_A, TOKEN_B, TOKEN_C, again]
+
+
+async def test_the_records_of_a_night_are_shown_transfer_by_transfer(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    """Slices of a real night, one transfer each, as the sensors showed them."""
+    frames = load_fixture("whoop5_night_records.json")["frames"]
+    slices: list[list[bytes]] = []
+    before: int | None = None
+    for frame in frames:
+        content = bytes.fromhex(frame["hex"])[8:-4]
+        (recorded,) = struct.unpack_from("<I", content, 7)
+        if before is None or recorded - before > 60:
+            slices.append([])
+        slices[-1].append(content)
+        before = recorded
+    assert [len(contents) for contents in slices] == [11, 11, 39, 40, 49, 10, 10, 37]
+
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [Batch(token(100), slices[0])]
+    coordinator = await start(reading_entry())
+    state = coordinator.state
+    shown: list[tuple[str, str, str, str]] = []
+
+    async def next_sync(after: dt.datetime | None) -> dt.datetime:
+        await wait_for(lambda: state.last_sync not in (None, after))
+        assert state.last_sync is not None
+        return state.last_sync
+
+    synced = None
+    for number, contents in enumerate(slices):
+        if number:
+            strap.batches = [Batch(token(100 + number), contents)]
+            clock.advance(HISTORY_INTERVAL + 1)
+        synced = await next_sync(synced)
+        shown.append(
+            (
+                state_of(hass, "sensor", "rest_state"),
+                state_of(hass, "sensor", "blood_oxygen"),
+                state_of(hass, "sensor", "skin_temperature"),
+                state_of(hass, "sensor", "steps"),
+            )
+        )
+
+    assert shown == [
+        # Lying still, then asleep by the strap's reckoning.
+        ("still", "unknown", "29.57", "23"),
+        ("sleep", "unknown", "35.69", "23"),
+        # The first measurement of the night.
+        ("sleep", "96", "35.37", "23"),
+        # Forty records of version 26: nothing in them is shown.
+        ("sleep", "96", "35.37", "23"),
+        # The second measurement, and the wearer stirring a minute later.
+        ("up", "96", "34.28", "23"),
+        # Asleep again 83 minutes on: the reading is no longer current.
+        ("sleep", "unknown", "34.92", "23"),
+        # Out of bed.
+        ("wake", "unknown", "33.34", "36"),
+        # The measurement of 06:47, which ended on a reading.
+        ("sleep", "98", "34.44", "36"),
+    ]
+    assert state.counters["history_records"] == 207
+    assert state.counters["history_batches"] == 8
+    assert strap.acknowledged == [token(100 + number) for number in range(8)]
 
 
 @pytest.mark.usefixtures("impatient_transfers")

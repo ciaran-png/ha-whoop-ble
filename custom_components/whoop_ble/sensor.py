@@ -145,8 +145,15 @@ SENSORS: tuple[WhoopSensorDescription, ...] = (
         key="rest_state",
         device_class=SensorDeviceClass.ENUM,
         options=list(REST_STATE_LABELS.values()),
-        entity_registry_enabled_default=False,
         value_fn=lambda state: state.rest_state,
+        exists_fn=_stored_records,
+    ),
+    WhoopSensorDescription(
+        key="blood_oxygen",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda state: state.blood_oxygen,
         exists_fn=_stored_records,
     ),
     WhoopSensorDescription(

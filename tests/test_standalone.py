@@ -138,7 +138,8 @@ ENTITIES_STORED_RECORDS = {
     "steps": True,
     "activity": True,
     "movement": False,
-    "rest_state": False,
+    "rest_state": True,
+    "blood_oxygen": True,
     "last_sync": True,
 }
 
@@ -2130,7 +2131,9 @@ async def test_a_strap_that_refuses_to_pair_is_asked_again_and_reported(
     with patch.object(WhoopCoordinator, "_async_pause", _pause):
         await setup_entry(hass, entry)
         coordinator = entry.runtime_data
-        await wait_for(lambda: strap.pairing_refusals >= 63)
+        # The wait after a refusal is asked for a moment after the refusal
+        # itself, so the waits are what is counted.
+        await wait_for(lambda: strap.pairing_refusals >= 63 and len(pauses) >= 63)
         # Asked again every ten seconds sixty times, then every five minutes.
         assert pauses[:63] == [10.0] * 60 + [300.0] * 3
         assert not coordinator.state.connected
@@ -2686,14 +2689,20 @@ async def test_entities_when_the_stored_records_are_read(
 
     assert coordinator.reads_stored_records
     assert entities(hass, entry) == ENTITIES_KEEP | ENTITIES_STORED_RECORDS
-    # Movement and rest state are registered, but not enabled.
+    # Movement is registered, but not enabled.
     registry = er.async_get(hass)
-    for key in ("movement", "rest_state"):
-        item = registry.async_get(entity_id(hass, "sensor", key))
-        assert item is not None
-        assert item.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-        assert hass.states.get(item.entity_id) is None
-    for key in ("skin_temperature", "steps", "activity", "last_sync"):
+    item = registry.async_get(entity_id(hass, "sensor", "movement"))
+    assert item is not None
+    assert item.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get(item.entity_id) is None
+    for key in (
+        "skin_temperature",
+        "steps",
+        "activity",
+        "rest_state",
+        "blood_oxygen",
+        "last_sync",
+    ):
         assert hass.states.get(entity_id(hass, "sensor", key)) is not None
 
 

@@ -61,6 +61,9 @@ STORED_EVENT_MAX_AGE = DOUBLE_TAP_MAX_AGE
 # Seconds after which a heart rate that has not been repeated is no longer
 # shown. The strap reports once a second, and stops while it charges.
 HEART_RATE_MAX_AGE = 10.0
+# The strap measures blood oxygen every twenty minutes while it takes the
+# wearer to be asleep. A reading it has not repeated by then is not current.
+BLOOD_OXYGEN_MAX_AGE = 25 * 60.0
 # Seconds after which a heart rate variability that no new beat intervals
 # have confirmed is no longer shown.
 HRV_MAX_AGE = 600.0

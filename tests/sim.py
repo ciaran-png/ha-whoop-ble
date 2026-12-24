@@ -154,6 +154,7 @@ def record_content(
     rest_state: int = 0,
     movement: float = 0.05,
     intervals: tuple[int, ...] = (),
+    oxygen: int = 0,
 ) -> bytes:
     """Return the content of a stored generation 5 record."""
     content = bytearray(112)
@@ -169,6 +170,7 @@ def record_content(
     content[55] = activity
     struct.pack_into("<H", content, 65, skin_raw)
     content[73] = rest_state << 4
+    content[74] = oxygen
     return bytes(content)
 
 

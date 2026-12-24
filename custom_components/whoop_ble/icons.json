@@ -26,6 +26,9 @@
           "walk": "mdi:walk"
         }
       },
+      "blood_oxygen": {
+        "default": "mdi:water-percent"
+      },
       "heart_rate": {
         "default": "mdi:heart-pulse"
       },
@@ -39,7 +42,12 @@
         "default": "mdi:axis-arrow"
       },
       "rest_state": {
-        "default": "mdi:sleep"
+        "default": "mdi:bed",
+        "state": {
+          "sleep": "mdi:sleep",
+          "up": "mdi:bed-empty",
+          "wake": "mdi:eye"
+        }
       },
       "rr_interval": {
         "default": "mdi:pulse"

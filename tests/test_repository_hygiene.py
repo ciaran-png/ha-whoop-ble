@@ -45,7 +45,9 @@ SESSION_FIXTURES = [
 ]
 # Every fixture that holds frames: the sessions, and live samples and stored
 # records picked from one.
-FRAME_FIXTURES = sorted([*SESSION_FIXTURES, "whoop5_beat_intervals.json"])
+FRAME_FIXTURES = sorted(
+    [*SESSION_FIXTURES, "whoop5_beat_intervals.json", "whoop5_night_records.json"]
+)
 # What each fixture holds besides its data. The PowerPack fixture is a list.
 FIXTURE_FIELDS = {
     "whoop5_app_session.json": {"description", "captured_date", "blanked", "frames"},
@@ -70,6 +72,7 @@ FIXTURE_FIELDS = {
         "esp32_proxy_advertisements",
     },
     "whoop5_evening_actions.json": {"description", "captured_date", "frames"},
+    "whoop5_night_records.json": {"description", "captured_date", "frames"},
     "whoop5_first_session.json": {
         "description",
         "captured_date",
@@ -424,6 +427,7 @@ def test_fixtures_are_the_sanitized_captures() -> None:
         "whoop5_evening_actions.json",
         "whoop5_first_session.json",
         "whoop5_heart_rate_intervals.json",
+        "whoop5_night_records.json",
         "whoop5_powerpack_gatt.json",
     ]
     assert sorted(path.name for path in FIXTURES.iterdir()) == FIXTURE_NAMES
@@ -434,7 +438,7 @@ def test_fixtures_are_the_sanitized_captures() -> None:
         for name in FIXTURE_NAMES
         if "frames" in json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     ] == FRAME_FIXTURES
-    assert len(FRAME_FIXTURES) == 5
+    assert len(FRAME_FIXTURES) == 6
 
 
 @pytest.mark.parametrize("name", sorted(FIXTURE_FIELDS))
@@ -442,7 +446,9 @@ def test_fixture_fields(name: str) -> None:
     """A fixture says what it is and when it was recorded, not where it was kept."""
     fixture = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     assert set(fixture) == FIXTURE_FIELDS[name]
-    assert fixture["captured_date"] == "2026-12-23"
+    # The night's records were written after midnight.
+    night = name == "whoop5_night_records.json"
+    assert fixture["captured_date"] == ("2026-12-24" if night else "2026-12-23")
     # No name of a source file, no path, no count of what was left out.
     assert not {"source", "file", "path", "left_out"} & set(fixture)
     for frame in fixture.get("frames", []):
@@ -588,6 +594,7 @@ def test_powerpack_is_named_by_its_placeholders(
         ("whoop5_evening_actions.json", [62, 61]),
         ("whoop5_first_session.json", []),
         ("whoop5_beat_intervals.json", []),
+        ("whoop5_night_records.json", []),
     ],
 )
 def test_boot_events_hold_the_placeholder_address(
@@ -651,6 +658,7 @@ def test_event_112_is_emptied(name: str) -> None:
         ("whoop5_first_session.json", 3, 3, 1),
         # Live samples and stored records: no text at all.
         ("whoop5_beat_intervals.json", 0, 0, 0),
+        ("whoop5_night_records.json", 0, 0, 0),
     ],
 )
 def test_frames_hold_no_text_but_the_placeholders(
@@ -797,8 +805,8 @@ def test_audit_script_passes_on_the_fixtures_as_they_are(tmp_path: Path) -> None
         _copy_of_fixture(tmp_path, name)
     result = _run(script)
     assert result.returncode == 0, result.stderr
-    # The nine fixtures and the script itself.
-    assert "AUDIT PASSED: 10 files" in result.stdout
+    # The ten fixtures and the script itself.
+    assert "AUDIT PASSED: 11 files" in result.stdout
 
 
 @pytest.mark.parametrize(

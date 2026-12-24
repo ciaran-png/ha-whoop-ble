@@ -10,6 +10,8 @@ import struct
 
 from .const import (
     ACTIVITY_LABELS,
+    BLOOD_OXYGEN_MAX,
+    BLOOD_OXYGEN_MIN,
     HISTORY_RECORD_FRAME_LENGTH_GEN5,
     HISTORY_RECORD_VERSION_GEN5,
     REST_STATE_LABELS,
@@ -136,6 +138,9 @@ class HistoryRecord:
     activity: str | None
     skin_temperature_c: float | None
     rest_state: str | None
+    # Percent. The strap measures it for half a minute every twenty minutes
+    # while its rest state is "sleep"; every other record has none.
+    blood_oxygen: int | None = None
     raw_flags: dict[str, int] = field(default_factory=dict)
 
 
@@ -321,6 +326,7 @@ def parse_history_record(packet: Packet) -> HistoryRecord | None:
     (steps,) = struct.unpack_from("<H", content, 49)
     (skin_raw,) = struct.unpack_from("<H", content, 65)
     flags = content[73]
+    oxygen = content[74]
     return HistoryRecord(
         index=index,
         timestamp=timestamp,
@@ -338,7 +344,15 @@ def parse_history_record(packet: Packet) -> HistoryRecord | None:
         activity=ACTIVITY_LABELS.get(content[55]),
         skin_temperature_c=skin_raw / 100.0 if 500 <= skin_raw <= 4500 else None,
         rest_state=REST_STATE_LABELS.get((flags >> 4) & 0x03),
-        raw_flags={"activity": content[55], "state": flags, "quality": content[28]},
+        blood_oxygen=(
+            oxygen if BLOOD_OXYGEN_MIN <= oxygen <= BLOOD_OXYGEN_MAX else None
+        ),
+        raw_flags={
+            "activity": content[55],
+            "state": flags,
+            "quality": content[28],
+            "oxygen": oxygen,
+        },
     )
 
 

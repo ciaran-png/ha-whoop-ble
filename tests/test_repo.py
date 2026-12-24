@@ -1524,7 +1524,7 @@ def test_gitignore_keeps_the_fixtures() -> None:
 
 
 def test_fixture_files() -> None:
-    """Nine sanitized recordings, each of them JSON that a test reads."""
+    """Ten sanitized recordings, each of them JSON that a test reads."""
     names = sorted(path.name for path in FIXTURES.iterdir())
     assert names == [
         "whoop5_app_session.json",
@@ -1535,6 +1535,7 @@ def test_fixture_files() -> None:
         "whoop5_evening_actions.json",
         "whoop5_first_session.json",
         "whoop5_heart_rate_intervals.json",
+        "whoop5_night_records.json",
         "whoop5_powerpack_gatt.json",
     ]
     # These two modules list every fixture by name; the others name the ones
@@ -1761,7 +1762,7 @@ def test_readme_entity_tables_list_what_each_setup_has() -> None:
         reading - standalone,
         entities(DeviceKind.POWERPACK, False, False),
     ]
-    assert [len(table) for table in tables] == [6, 6, 6, 3]
+    assert [len(table) for table in tables] == [6, 6, 7, 3]
 
 
 def test_repository_address_that_leads_nowhere() -> None:

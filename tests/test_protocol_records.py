@@ -16,6 +16,7 @@ live stream, the stored records and the standard heart rate service.
 
 from collections import Counter
 from collections.abc import Callable
+from itertools import pairwise
 import math
 import struct
 from typing import Any
@@ -80,6 +81,13 @@ EVENING_FRAMES = load_fixture("whoop5_evening_actions.json")["frames"]
 BEAT_FIXTURE = load_fixture("whoop5_beat_intervals.json")
 BEAT_FRAMES = BEAT_FIXTURE["frames"]
 BEAT_MEASUREMENTS = BEAT_FIXTURE["heart_rate_measurements"]
+# Stored records picked from a night: version 18 around each change of the
+# rest state and during three blood oxygen measurements, and one burst of
+# version 26.
+NIGHT_PACKETS = [
+    parse_frame(G5, bytes.fromhex(frame["hex"]))
+    for frame in load_fixture("whoop5_night_records.json")["frames"]
+]
 
 # The beat intervals of seventeen seconds as the strap counts them, in
 # 1/1024 s: six seconds at rest and eleven while the heart rate rose. 2400 is
@@ -1799,7 +1807,7 @@ def test_last_history_record() -> None:
         activity="still",
         skin_temperature_c=27.63,
         rest_state="wake",
-        raw_flags={"activity": 0, "state": 1, "quality": 4},
+        raw_flags={"activity": 0, "state": 1, "quality": 4, "oxygen": 0},
     )
 
 
@@ -1824,7 +1832,7 @@ def test_first_history_record() -> None:
         activity="still",
         skin_temperature_c=27.21,
         rest_state="wake",
-        raw_flags={"activity": 0, "state": 0, "quality": 0},
+        raw_flags={"activity": 0, "state": 0, "quality": 0, "oxygen": 0},
     )
 
 
@@ -1990,7 +1998,7 @@ def test_history_record_fields() -> None:
         activity="run",
         skin_temperature_c=33.1,
         rest_state="sleep",
-        raw_flags={"activity": 2, "state": 0x20, "quality": 0},
+        raw_flags={"activity": 2, "state": 0x20, "quality": 0, "oxygen": 0},
     )
 
 
@@ -2052,6 +2060,149 @@ def test_history_record_rest_state(flags: int, label: str) -> None:
     assert record is not None
     assert record.rest_state == label
     assert record.raw_flags["state"] == flags
+
+
+@pytest.mark.parametrize(
+    ("raw", "percent"),
+    [
+        # Most records have none.
+        (0, None),
+        # Status codes seen in place of a reading while the strap measures.
+        (4, None),
+        (8, None),
+        (16, None),
+        (20, None),
+        (40, None),
+        (132, None),
+        (168, None),
+        # The readings seen were 92 to 98.
+        (69, None),
+        (70, 70),
+        (92, 92),
+        (98, 98),
+        (100, 100),
+        (101, None),
+        (255, None),
+    ],
+)
+def test_history_record_blood_oxygen(raw: int, percent: int | None) -> None:
+    record = parse_history_record(
+        Packet(G5, record_content(1798065000, rest_state=2, oxygen=raw))
+    )
+    assert record is not None
+    assert record.blood_oxygen == percent
+    assert record.raw_flags["oxygen"] == raw
+
+
+def test_night_records_show_every_rest_state() -> None:
+    """The strap's rest state through a night, in the order it changed."""
+    assert all(packet is not None for packet in NIGHT_PACKETS)
+    records = [
+        record
+        for packet in NIGHT_PACKETS
+        if (record := parse_history_record(packet)) is not None
+    ]
+    assert len(records) == 167
+    assert [record.timestamp for record in records] == sorted(
+        record.timestamp for record in records
+    )
+    changes = [records[0].rest_state]
+    for record in records:
+        if record.rest_state != changes[-1]:
+            changes.append(record.rest_state)
+    assert changes == ["wake", "still", "sleep", "up", "sleep", "up", "wake", "sleep"]
+    # A change is one record to the next: the seconds on either side of
+    # each are in the recording.
+    assert Counter(record.rest_state for record in records) == {
+        "sleep": 130,
+        "still": 11,
+        "up": 14,
+        "wake": 12,
+    }
+
+
+def test_night_records_blood_oxygen() -> None:
+    """Three half-minute measurements: status codes, then readings."""
+    records = [
+        record
+        for packet in NIGHT_PACKETS
+        if (record := parse_history_record(packet)) is not None
+    ]
+    readings = [record for record in records if record.blood_oxygen is not None]
+    assert Counter(record.blood_oxygen for record in readings) == {
+        92: 1,
+        94: 1,
+        95: 8,
+        96: 19,
+        97: 1,
+        98: 2,
+    }
+    # The strap measures only while its rest state is "sleep".
+    assert {record.rest_state for record in readings} == {"sleep"}
+    # What else the byte held, in the same half minutes and outside them.
+    assert Counter(
+        record.raw_flags["oxygen"] for record in records if record.blood_oxygen is None
+    ) == {0: 77, 4: 2, 8: 39, 16: 1, 20: 5, 40: 7, 132: 4}
+    # The three measurements, by the minute of the hour they fall in.
+    by_window: dict[int, list[int]] = {}
+    for record in readings:
+        by_window.setdefault(record.timestamp // 600, []).append(record.blood_oxygen)
+    assert [values[-1] for values in by_window.values()] == [96, 96, 98]
+
+
+def test_night_records_of_version_26_are_a_pulse_waveform() -> None:
+    """Forty records a second apart, each with 25 samples that join up."""
+    burst = [
+        packet.content
+        for packet in NIGHT_PACKETS
+        if parse_history_record(packet) is None
+    ]
+    assert len(burst) == 40
+    assert {len(content) for content in burst} == {76}
+    assert {content[0] for content in burst} == {PacketType.HISTORICAL_DATA}
+    assert {content[1] for content in burst} == {26}
+    times = [struct.unpack_from("<I", content, 7)[0] for content in burst]
+    assert times == list(range(times[0], times[0] + 40))
+    # One number for the whole burst.
+    assert {struct.unpack_from("<H", content, 13)[0] for content in burst} == {11}
+
+    def samples(content: bytes) -> list[int]:
+        values = [struct.unpack_from("<I", content, 15)[0]]
+        for step in struct.unpack_from("<24h", content, 19):
+            values.append(values[-1] + step)
+        return values
+
+    waveform = [value for content in burst for value in samples(content)]
+    assert len(waveform) == 1000
+    assert (min(waveform), max(waveform)) == (122373, 175660)
+    # A record takes up where the one before it stopped: the step across
+    # the join is no larger than the steps inside a record.
+    inside = [
+        abs(after - before)
+        for content in burst
+        for before, after in pairwise(samples(content))
+    ]
+    across = [
+        abs(samples(after)[0] - samples(before)[-1])
+        for before, after in pairwise(burst)
+    ]
+    assert max(across) < max(inside)
+    assert sum(across) / len(across) < 1.1 * sum(inside) / len(inside)
+    # It rises through its own running mean 36 times in 40 seconds: a pulse
+    # of 54 a minute, where the records of the same seconds said 53.
+    centred = [
+        value - sum(window) / len(window)
+        for index, value in enumerate(waveform)
+        for window in [waveform[max(0, index - 12) : index + 13]]
+    ]
+    rises = [
+        index
+        for index in range(1, len(centred))
+        if centred[index - 1] < 0 <= centred[index]
+    ]
+    assert len(rises) == 36
+    pulse = 60 * (len(rises) - 1) / ((rises[-1] - rises[0]) / 25)
+    assert pulse == pytest.approx(53.6, abs=0.1)
 
 
 @pytest.mark.parametrize(
@@ -2118,7 +2269,12 @@ def test_history_record_quality() -> None:
     content[28] = 11
     record = parse_history_record(Packet(G5, bytes(content)))
     assert record is not None
-    assert record.raw_flags == {"activity": 0, "state": 0, "quality": 11}
+    assert record.raw_flags == {
+        "activity": 0,
+        "state": 0,
+        "quality": 11,
+        "oxygen": 0,
+    }
 
 
 def test_history_record_of_generation_4_is_not_decoded() -> None:

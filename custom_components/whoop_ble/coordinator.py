@@ -30,6 +30,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    BLOOD_OXYGEN_MAX_AGE,
     CONF_GENERATION,
     CONF_KIND,
     CONF_LIVE_HEART_RATE,
@@ -168,6 +169,8 @@ class _Batch:
     """What one batch of a history transfer holds, until it is committed."""
 
     newest: HistoryRecord | None = None
+    # The newest record that carries a blood oxygen reading.
+    newest_oxygen: HistoryRecord | None = None
     records: int = 0
     events: list[StrapEvent] = field(default_factory=list)
     # Frames received between the markers. Live heart rate samples arrive
@@ -244,6 +247,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         self._session_opened_at: float | None = None
         # The newest record of a running transfer, shown once it has ended.
         self._newest_record: HistoryRecord | None = None
+        self._newest_oxygen: HistoryRecord | None = None
         self._batch: _Batch | None = None
         # Strap time of the newest event applied, per kind of event. A stored
         # event that is older than what is already known changes nothing.
@@ -1041,6 +1045,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         self._history_markers = markers
         self._batch = None
         self._newest_record = None
+        self._newest_oxygen = None
         started = self._history_rx = time.monotonic()
         try:
             if await self._async_optional(link, Command.SEND_HISTORY, b"\x00") is None:
@@ -1107,6 +1112,12 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             newest is None or record.timestamp >= newest.timestamp
         ):
             self._newest_record = record
+        oxygen = batch.newest_oxygen
+        known = self._newest_oxygen
+        if oxygen is not None and (
+            known is None or oxygen.timestamp >= known.timestamp
+        ):
+            self._newest_oxygen = oxygen
         if batch.events:
             self.async_update_listeners()
 
@@ -1114,7 +1125,13 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
     def _async_show_newest_record(self) -> None:
         """Show what the newest record of the transfer that just ended says."""
         record, self._newest_record = self._newest_record, None
+        oxygen, self._newest_oxygen = self._newest_oxygen, None
         state = self.state
+        if oxygen is not None:
+            measured = dt_util.utc_from_timestamp(oxygen.timestamp)
+            if state.blood_oxygen_at is None or measured >= state.blood_oxygen_at:
+                state.blood_oxygen = oxygen.blood_oxygen
+                state.blood_oxygen_at = measured
         if record is not None:
             recorded = dt_util.utc_from_timestamp(record.timestamp)
             if state.last_record is None or recorded >= state.last_record:
@@ -1133,6 +1150,15 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                         (),
                         max_age=2 * HISTORY_INTERVAL + HEART_RATE_MAX_AGE,
                     )
+        if (
+            state.blood_oxygen is not None
+            and state.blood_oxygen_at is not None
+            and state.last_record is not None
+            and (state.last_record - state.blood_oxygen_at).total_seconds()
+            > BLOOD_OXYGEN_MAX_AGE
+        ):
+            # The strap has gone a measurement or more without repeating it.
+            state.blood_oxygen = None
         self._async_notify()
 
     # --- What the strap sends -------------------------------------------
@@ -1191,12 +1217,15 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             newest = self._batch.newest
             # A record stamped in the future was written while the strap's
             # clock was wrong. It must not hold the place of the newest one.
-            if (
-                record is not None
-                and record.timestamp <= time.time() + MAX_CLOCK_AHEAD
-                and (newest is None or record.timestamp >= newest.timestamp)
-            ):
+            if record is None or record.timestamp > time.time() + MAX_CLOCK_AHEAD:
+                return
+            if newest is None or record.timestamp >= newest.timestamp:
                 self._batch.newest = record
+            oxygen = self._batch.newest_oxygen
+            if record.blood_oxygen is not None and (
+                oxygen is None or record.timestamp >= oxygen.timestamp
+            ):
+                self._batch.newest_oxygen = record
 
     def _is_news(self, key: str, event: StrapEvent, *, stored: bool) -> bool:
         """Return whether an event says something new about its kind.

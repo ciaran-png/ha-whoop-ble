@@ -119,6 +119,9 @@
       "battery_voltage": {
         "name": "Battery voltage"
       },
+      "blood_oxygen": {
+        "name": "Blood oxygen"
+      },
       "heart_rate": {
         "name": "Heart rate"
       },
@@ -132,7 +135,7 @@
         "name": "Movement"
       },
       "rest_state": {
-        "name": "Rest state",
+        "name": "Sleep state",
         "state": {
           "sleep": "Asleep",
           "still": "Still",

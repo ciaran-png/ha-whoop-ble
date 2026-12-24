@@ -254,27 +254,101 @@ two markers is not one of them: in a later recording 11 of 213 batches had
 one inside, and each announced the number of its other frames.
 
 Record (type 47), generation 5, version 18, 112 content bytes. Seen in 330
-records:
+records of an evening and in the 27,989 records of a night, one for every
+second of it:
 
 | Offset | Field |
 | ---: | --- |
 | 1 | Version, 18 |
 | 3 | Record number, `u32` |
 | 7 | Strap time, `u32` |
+| 11 | Fraction of the second, `u16` in 1/32768 s. It drifts slowly through a night |
 | 14 | Heart rate, `u8`; 0 while the strap has no reading |
 | 15 | Number of beat intervals, up to 4 |
 | 16 | Beat intervals, `u16` each, 1/1024 s |
+| 29 | A second heart rate, `u8`: within 1 bpm of the first in 89 % of a night's records, and about a second ahead of it. Not used |
 | 33 | Movement in g with gravity removed, `f32` |
 | 37 | Gravity as x, y, z in g, three `f32` |
 | 49 | Step count, `u16`. It starts over two seconds after the strap is put on, and when the strap restarts |
 | 55 | Activity: 0 still, 1 walking, 2 running |
+| 61, 63 | Two more temperatures in tenths of a degree Celsius, `i16` each. They follow the skin temperature a degree or two below it. Not used |
 | 65 | Skin temperature in hundredths of a degree Celsius, `u16` |
-| 73 | Bits 4 and 5: rest state 0 awake, 1 still, 2 asleep, 3 up (labels unconfirmed; always 0 so far) |
+| 67, 68 | Two bytes that change every few minutes, in steps; a version 26 record carries the same two. Not decoded |
+| 69, 70 | 1 and 12. During a blood oxygen measurement: 1 and 7, or 81 and 11 |
+| 73 | Bits 4 and 5: the sleep state, 0 `wake`, 1 `still`, 2 `sleep`, 3 `up`. Bit 0 is set mostly in seconds with movement |
+| 74 | Blood oxygen in percent while the strap has a reading, see below; 0 otherwise |
 
-A second version was seen: 26, 88 bytes on the wire, in bursts of forty
-records one second apart every twenty minutes or so. It is not decoded.
-Neither are other versions or the stored records of a generation 4 strap, and
-a generation 4 strap's stored records are never requested.
+Other bytes change too and are not decoded: 24 to 27 (their top bits follow
+the sleep state), 28, 32, 51, 53 to 54 (a count that only rises, with
+movement), 97 to 101 and 105 to 108.
+
+### Sleep state
+
+The strap keeps a state of its own and writes it into every record. Its
+diagnostic text (type 50, sent among the stored records) logs each change by
+name, for example `moving from state 'STILL' to 'SLEEP'`, with the movement
+and the changes of position it counted. The times of those lines are the
+times the bits change in the records, to the second or two. In one night:
+
+| Change | When |
+| --- | --- |
+| `wake` to `still` | Lying down; and again a few minutes after returning to bed |
+| `still` to `sleep` | 72 and 23 minutes after `still` |
+| `sleep` to `up` | The wearer stirring, getting out of bed, and getting up in the morning |
+| `up` to `sleep` | Lying still again, 82 minutes later |
+| `up` to `wake` | Ten minutes into being out of bed |
+
+The WHOOP app's sleep stages for the same night are not in the records. The
+strap said `sleep` for 69 % of the time the app counted as sleep, and the app
+agreed with 90 % of the strap's `sleep`.
+
+### Blood oxygen
+
+While the sleep state is `sleep`, the strap measures for 30 seconds every
+20 minutes, the first time 19 and a half minutes after the state changed.
+In those 30 records byte 70 changes, and byte 74 holds status codes until
+the strap has a reading and the reading after that:
+
+```text
+20 20 20 20 132 20 16 95 95 95 96 96 96 96 96 96 96 96 95 95 95 95 95 96 96 96 96 96 96 96
+```
+
+The codes seen were 4, 8, 16, 20, 40, 132 and 168; the readings, 92 to 98.
+Ten of a night's eleven measurements ended on a reading and one held code 8
+throughout. The diagnostic text of that night has the line `generated a
+valid SPO2 during sleep` twice, each time as the first measurement after a
+change to `sleep` gave its reading.
+This integration takes a value from 70 to 100 as a reading and shows the
+newest one of a transfer. The WHOOP app showed no blood oxygen figure for
+that night, so the readings have not been compared with anything.
+
+### Version 26: a pulse waveform
+
+A second version, 26, has 76 content bytes (88 on the wire). It comes in
+bursts of forty records one second apart, every twenty minutes or so, asleep
+or awake: 24 bursts in a night.
+
+| Offset | Field |
+| ---: | --- |
+| 1 | Version, 26 |
+| 3 | Record number, `u32`, in the same count as version 18 |
+| 7 | Strap time, `u32` |
+| 11 | Fraction of the second, as in version 18 |
+| 13 | Number of the burst, `u16` |
+| 15 | First sample, `u32` |
+| 19 | 24 steps, `i16` each: every sample is the one before it plus its step |
+| 67 | Movement in g, `f32` |
+| 71, 72 | The two bytes at 67 and 68 of a version 18 record |
+| 73, 74 | 0 and 1 almost always |
+
+The 25 samples of a record continue those of the record before it, so a
+burst is forty seconds of one signal at 25 samples a second. The pulse
+counted from it is within 3 bpm of the stored heart rate in 18 of the 24
+bursts, with a median difference of 1 bpm. This integration reads these
+records past and uses nothing in them.
+
+Other versions, and the stored records of a generation 4 strap, are not
+decoded, and a generation 4 strap's stored records are never requested.
 
 ## Commands that are never sent
 
@@ -286,8 +360,13 @@ rename it, reset sensors, or transfer firmware or certificates.
 
 ## Open questions
 
-- What the version 26 records hold.
-- What the rest-state bits mean through a night.
+- Blood oxygen against another device, and what its status codes mean.
+- The bytes of a version 18 record listed as not decoded.
+- Whether a night's heart rate variability, resting heart rate, respiratory
+  rate and sleep stages, which the WHOOP app shows and the strap does not
+  send, can be worked out from the records. On one night the first three
+  came out at 47 ms, 55 bpm and 16.2 a minute against the app's 49, 54 and
+  16.1.
 - Whether a strap that has been paired with a phone asks a second host for an
   encrypted link before it accepts commands.
 - Everything about generation 4 and the WHOOP MG.

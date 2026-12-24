@@ -104,6 +104,8 @@ class WhoopState:
     activity: str | None = None
     movement: float | None = None
     rest_state: str | None = None
+    blood_oxygen: int | None = None
+    blood_oxygen_at: dt.datetime | None = None
     last_record: dt.datetime | None = None
     last_sync: dt.datetime | None = None
 

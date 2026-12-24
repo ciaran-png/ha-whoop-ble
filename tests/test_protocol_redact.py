@@ -87,9 +87,12 @@ COUNTED = {
         "54": 11,
     },
     "whoop5_first_session.json": {"36/151": 1, "54": 1},
+    "whoop5_night_records.json": {},
 }
 # The recordings of a session: a strap says who it is when one opens.
-SESSIONS = sorted(set(COUNTED) - {"whoop5_beat_intervals.json"})
+SESSIONS = sorted(
+    set(COUNTED) - {"whoop5_beat_intervals.json", "whoop5_night_records.json"}
+)
 
 
 @pytest.fixture(autouse=True)
@@ -1033,6 +1036,7 @@ def test_packets_that_held_an_identifier_are_counted_and_not_kept(
         ("whoop5_beat_intervals.json", 0),
         ("whoop5_evening_actions.json", 1),
         ("whoop5_first_session.json", 3),
+        ("whoop5_night_records.json", 0),
     ],
 )
 def test_kept_packets_show_no_address_and_no_serial_number(

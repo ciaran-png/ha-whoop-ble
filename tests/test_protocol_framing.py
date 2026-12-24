@@ -61,6 +61,8 @@ FIXTURE_FRAMES = [
     for name in CAPTURES
     for frame in load_fixture(name)["frames"]
 ]
+# Stored records picked from a night. They are checked apart from the others.
+NIGHT = "whoop5_night_records.json"
 FIRST_SESSION = load_fixture("whoop5_first_session.json")["frames"]
 APP_SESSION = load_fixture("whoop5_app_session.json")["frames"]
 EVENING = load_fixture("whoop5_evening_actions.json")["frames"]
@@ -216,8 +218,8 @@ def test_every_frame_of_every_fixture_verifies() -> None:
         fixture = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(fixture, dict) and "frames" in fixture:
             with_frames[path.name] = fixture["frames"]
-    assert sorted(with_frames) == sorted(CAPTURES)
-    assert len(with_frames) == 5
+    assert sorted(with_frames) == sorted([*CAPTURES, NIGHT])
+    assert len(with_frames) == 6
     verified = 0
     for name, frames in with_frames.items():
         for index, frame in enumerate(frames):
@@ -227,7 +229,7 @@ def test_every_frame_of_every_fixture_verifies() -> None:
             # Stored as lower-case hex, without separators.
             assert frame["hex"] == raw.hex(), (name, index)
             verified += 1
-    assert verified == 2932
+    assert verified == 2932 + 207
 
 
 @pytest.mark.parametrize(
@@ -238,6 +240,8 @@ def test_every_frame_of_every_fixture_verifies() -> None:
         ("whoop5_evening_actions.json", 101, 128),
         # Stored records of version 18, as in the other recordings.
         ("whoop5_beat_intervals.json", 44, 124),
+        # Stored records of versions 18 and 26, from a night.
+        (NIGHT, 207, 124),
     ],
 )
 def test_every_frame_of_the_evening_recordings_verifies(

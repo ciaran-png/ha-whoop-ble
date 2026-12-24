@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0, 2026-12-24
+
+- Sleep state: the strap keeps a state of its own (`wake`, `still`, `sleep`, `up`) and writes it into every stored record. A night's recording of a WHOOP 5.0 shows it changing, and the strap's diagnostic text names the four states. The sensor that shows it is now called Sleep state and is enabled by default. If you added a strap with 0.1.x, enable it on the device page.
+- Blood oxygen: a new sensor. While its sleep state is `sleep`, the strap measures for half a minute every twenty minutes and writes the reading into its stored records. Ten of the night's eleven measurements gave a reading, between 94 and 98 %. A reading the strap has not repeated within 25 minutes reads unknown. The readings have not been compared with another device.
+- Both come from the stored records, so they need standalone mode with the stored records read by Home Assistant. They are tested by replaying records of that night.
+- The second kind of stored record turned out to be forty seconds of the strap's pulse waveform, every twenty minutes. It is documented and not used.
+- README and protocol notes: what the strap recorded through a night, and how a night's heart rate variability, resting heart rate and respiratory rate computed from its records compare with the WHOOP app's figures (47 ms, 55 bpm and 16.2 a minute against 49, 54 and 16.1, on one night).
+
 ## 0.1.3, 2026-12-23
 
 - Standalone mode has been run from Home Assistant on a WHOOP 5.0 (firmware `50.44.1.0`) through an ESPHome Bluetooth proxy: pairing, the session opening, live heart rate and heart rate variability, battery level and voltage, on wrist, double tap, charging, PowerPack attached and the buzz, and a reconnect after a restart. Reading and clearing the stored records has not been run on a strap yet.

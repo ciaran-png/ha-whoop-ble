@@ -106,6 +106,7 @@ STORED_RECORD_ENTITIES = {
     "activity",
     "movement",
     "rest_state",
+    "blood_oxygen",
     "last_sync",
 }
 
