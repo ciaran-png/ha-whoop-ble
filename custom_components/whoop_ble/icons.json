@@ -1,0 +1,57 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "worn": {
+        "default": "mdi:watch",
+        "state": {
+          "off": "mdi:watch-off"
+        }
+      }
+    },
+    "button": {
+      "buzz": {
+        "default": "mdi:vibrate"
+      }
+    },
+    "event": {
+      "double_tap": {
+        "default": "mdi:gesture-double-tap"
+      }
+    },
+    "sensor": {
+      "activity": {
+        "default": "mdi:human",
+        "state": {
+          "run": "mdi:run",
+          "walk": "mdi:walk"
+        }
+      },
+      "heart_rate": {
+        "default": "mdi:heart-pulse"
+      },
+      "hrv": {
+        "default": "mdi:heart-flash"
+      },
+      "last_sync": {
+        "default": "mdi:sync"
+      },
+      "movement": {
+        "default": "mdi:axis-arrow"
+      },
+      "rest_state": {
+        "default": "mdi:sleep"
+      },
+      "rr_interval": {
+        "default": "mdi:pulse"
+      },
+      "steps": {
+        "default": "mdi:shoe-print"
+      }
+    }
+  },
+  "services": {
+    "buzz": {
+      "service": "mdi:vibrate"
+    }
+  }
+}

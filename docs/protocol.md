@@ -1,0 +1,272 @@
+# Protocol notes
+
+What this integration knows about how WHOOP straps and the Wireless PowerPack
+talk over Bluetooth LE, and how sure it is of each part.
+
+- **Seen** means recorded from one retail WHOOP 5.0 (hardware `WG50_r45`,
+  firmware `50.38.1.0` and, after it updated itself that evening,
+  `50.44.1.0`) or one Wireless PowerPack (hardware revision `16`, firmware
+  `3.30.7.0`) on 2026-12-23. The sanitized recordings are in
+  `tests/fixtures/`.
+- **Unseen** means taken from protocol research and not yet recorded from a
+  device.
+
+"Generation 5" is the WHOOP 5.0 and MG, "generation 4" the WHOOP 4.0. No
+generation 4 strap and no MG has been recorded: everything said about them is
+unseen.
+
+All integers are little-endian.
+
+## Devices and services
+
+| Device | Service | Characteristics |
+| --- | --- | --- |
+| Strap, generation 5 | `fd4b0001-cce1-4033-93ce-002d5875f58a` | `...0002` commands (write), `...0003` responses, `...0004` events, `...0005` data (all notify) |
+| Strap, generation 4 | `61080001-8d6d-82b8-614a-1c8cb0f8dcc6` | `...0002` commands, `...0003` responses, `...0004` events, `...0005` data |
+| Wireless PowerPack | `11500001-6215-11ee-8c99-0242ac120002` | Not used by this integration |
+| All | Battery `0x180F`, Device Information `0x180A` | Battery Level `0x2A19`; model, serial, firmware, hardware, manufacturer |
+| Strap with Heart Rate Broadcast on | Heart Rate `0x180D` | Heart Rate Measurement `0x2A37` (notify) |
+
+Seen: the generation 5 strap, the PowerPack, and the standard services on
+both.
+
+## Advertisements
+
+| Device | What it advertises | Status |
+| --- | --- | --- |
+| Strap, not connected to a phone | Flags, name `WHOOP <serial>`, the strap service UUID | Seen |
+| Strap with Heart Rate Broadcast on | Flags, the 16-bit UUID `0x180D`, name `WHOOP <serial>`. It keeps advertising while the phone is connected | Seen |
+| PowerPack | Flags, the PowerPack service UUID, name `WB<serial>`; some advertisements leave the name out | Seen |
+
+A scanner can hand over the raw advertisement in a buffer with zero bytes
+after the data. A structure of length 0 ends the data.
+
+A strap with Heart Rate Broadcast on accepts a second connection while it is
+connected to the phone, and serves the standard services on it. Seen:
+sessions of two to five minutes through an ESPHome Bluetooth proxy.
+
+## The standard heart rate service
+
+Seen on the second connection, about twenty minutes in all:
+
+- One Heart Rate Measurement a second, with flags `0x00` (rate only) or
+  `0x10` (rate and beat intervals), the rate as one byte.
+- Beat intervals come as `u16` values, up to two in a notification. Over the
+  longest run of back-to-back notifications (39 seconds) their sum is within
+  1.3 % of the clock when read as 1/1024 s, the unit the Bluetooth
+  specification gives, and 3.7 % off when read as milliseconds. Shorter runs
+  scatter by a few percent either way.
+- The strap sends intervals while the wearer keeps still: in most
+  notifications when seated at rest, in almost none while walking or during
+  forced breathing. No interval above 2400 was seen; longer ones appear to be
+  cut off there.
+- Off the wrist the rate is 0.
+- While the PowerPack was attached the strap sent no measurement at all for
+  143 seconds, with the connection still open, and resumed with two
+  measurements of 0 once it was back on the wrist. Taking the strap off was
+  followed by about 60 seconds of silence once.
+
+## Frames
+
+Everything on the strap service is a frame. Both generations carry the same
+content in different envelopes.
+
+Generation 5 (seen):
+
+```text
+AA 01 | length:u16 | field:u16 | crc16 | content, zero-padded to 4 bytes | crc32
+```
+
+- `length` is the padded content length plus 4. A whole frame is
+  `length + 8` bytes.
+- `field` is `0x0100` in frames sent to the strap and `0x0001` in most frames
+  from it. It is not checked on receipt.
+- `crc16` is the reflected CRC-16 with polynomial `0xA001` and initial value
+  `0xFFFF` over the first 6 bytes.
+- `crc32` is the IEEE CRC-32 over the padded content.
+
+Generation 4 (unseen):
+
+```text
+AA | length:u16 | crc8 | content | crc32
+```
+
+- `length` is the content length plus 4. A whole frame is `length + 4` bytes.
+- `crc8` has polynomial `0x07` and covers the two length bytes.
+- `crc32` is the IEEE CRC-32 over the content.
+
+A frame longer than one notification arrives in pieces on the same
+characteristic.
+
+### Content
+
+The first content byte is the packet type. Offsets below count from it; add 8
+for the offset in a generation 5 frame, 4 in a generation 4 frame.
+
+| Type | Meaning | Characteristic |
+| --- | --- | --- |
+| 35 | Command | commands |
+| 36 | Command response | responses |
+| 40 | Live heart rate sample | data |
+| 47 | Stored record | data |
+| 48 | Event | events when pushed as it happens, data when read back from storage |
+| 49 | Marker of a stored-records transfer | data |
+| 50, 54 | Console text, PowerPack events | data. Ignored |
+
+### Commands and responses
+
+A command is `35 | sequence | command | payload`. The response is
+`36 | sequence | command | sequence of the command | result | body`, with
+result 0 failure, 1 success, 2 pending (another response follows) and
+3 unsupported.
+
+Example, seen: opening a session with sequence 1.
+
+```text
+AA 01 08 00 00 01 E6 71 | 23 01 91 01 | 36 3E 5C 8D
+```
+
+## Commands this integration sends
+
+A response body is given without the zero padding of its frame. Offsets in a
+body count from its first byte, the one after the result.
+
+| No. | Purpose | Payload | Response body | Status |
+| ---: | --- | --- | --- | --- |
+| 145 | Open the session | A revision: `03`, or `01` | Battery in tenths of a percent `u32@1`, serial as text `@14..25`, firmware as three bytes `@91` and a `u32@94`. A pending response comes first. Firmware `50.38.1.0` rejects revision 3 and answers revision 1 with 107 bytes; firmware `50.44.1.0` answers revision 3 with 111 bytes. The WHOOP app asks for 3 first, then 1, and so does this integration | Seen |
+| 10 | Set the clock | Unix seconds `u32`, sub-seconds `u16`, three zero bytes | None | Seen, as sent by the WHOOP app |
+| 84 | On-wrist state | `01` | 4 bytes, the last one 1 on the wrist | Seen |
+| 151 | PowerPack the strap knows | `01` | Present `u8@1`, address 6 bytes `@2`, serial 16 bytes `@8`, raw charge `u16@24` | Seen |
+| 48 | Push events | `01` | None | Seen |
+| 3 | Live heart rate on or off | `01` or `00` | None | Seen |
+| 26 | Battery level | `00` | Generation 5: whole percent `u32`. Generation 4: tenths of a percent `u16` | Seen on generation 5 |
+| 19 | Buzz, generation 5 | `01`, eight effect bytes `2F 98 00 00 00 00 00 00`, `u16` zero, pulses minus one | A pending response, then success | Seen, as sent by the WHOOP app |
+| 79 | Buzz, generation 4 | `01 01 00 00 00` | | Unseen |
+| 34 | Range of stored records | `00` | Read page `u32@5`, write page `u32@9`, trim page `u32@13`, capacity in pages `u32@21`. A pending response comes first. The strap sends from the trim page | Seen |
+| 22 | Send stored records | `00` | One byte, `0B` | Seen |
+| 23 | Acknowledge a batch | `01` and the 8-byte token of the batch | None | Seen, as sent by the WHOOP app |
+| 20 | Stop sending stored records | `00` | None | Seen |
+
+Reading the clock (command 147, payload `01`, answered with the seconds as
+`u32@1`) was seen in the first session. This integration decodes the answer
+and does not send the command.
+
+## Live heart rate (type 40)
+
+| Offset | Field |
+| ---: | --- |
+| 2 | Strap time, `u32` |
+| 8 | Heart rate, `u8`; 0 while the strap has no reading |
+| 9 | Number of beat intervals |
+| 10 | Beat intervals, `u16` each: 1/1024 s on generation 5, milliseconds on generation 4 |
+
+Seen at one sample a second, with room for four intervals. While the wearer
+keeps still the samples carry intervals: the same numbers, for the same
+seconds, as the stored records and as the standard heart rate service a
+second or two later, so 1/1024 s here too. Generation 4 is unseen.
+
+## Events (type 48)
+
+| Offset | Field |
+| ---: | --- |
+| 2 | Event number |
+| 4 | Strap time, `u32` |
+
+| No. | Event | Status |
+| ---: | --- | --- |
+| 3 | Battery level: tenths of a percent `u16@13`, millivolts `u16@17` | Seen pushed, and stored |
+| 7, 8 | Charging started, stopped | Seen pushed, and stored |
+| 9, 10 | On the wrist, off the wrist | Seen pushed, and stored |
+| 14 | Double tap | Seen pushed, each time the wearer tapped the strap twice, and stored |
+| 21, 22 | PowerPack connected, removed | Seen pushed, and stored |
+| 109 | What the strap reads from an attached PowerPack: its address, serial and charge | Seen pushed, and stored. Not used |
+
+The strap stores its events and sends them again with its stored records. An
+event that arrives on the events characteristic was pushed as it happened;
+one that arrives on the data characteristic comes from storage.
+
+A pushed event comes back as a stored copy, byte for byte, when the stored
+records are next read: between one and a half seconds and about two minutes
+later in the recording. The first recordings also hold 146
+events of number 14 and 11 charging events stamped 2026-10-03, before this
+strap was first set up, which came out of storage on 2026-12-23. This
+integration acts on a stored charging, wrist, PowerPack or tap event only
+when it is a few minutes old at most, and never on the copy of an event it
+has already acted on.
+
+## Stored records
+
+The strap writes one record a second and keeps them until they are
+acknowledged. A transfer, seen in a session with the WHOOP app:
+
+```text
+host   34  range of stored records
+host   22  send stored records
+strap  marker 1 (batch start)
+strap  records, stored events, other frames
+strap  marker 2 (batch end) with a token
+host   23  acknowledge, with that token
+strap  marker 1 ... marker 2          the next batch
+host   23
+strap  marker 3 (complete)
+```
+
+The WHOOP app repeated this every few minutes. A batch that is not
+acknowledged is sent again in the next transfer.
+
+Marker (type 49):
+
+| Offset | Field |
+| ---: | --- |
+| 2 | Kind: 1 batch start, 2 batch end, 3 complete |
+| 3 | Strap time, `u32` |
+| 9 | Batch end only: the number of frames the strap sent in the batch, `u32` |
+| 13 | Batch end only: the token, 8 bytes |
+
+In the recorded session every one of the app's 40 acknowledgements carries
+`01` and the 8 bytes at offset 13 of the batch end marker before it, and in
+each of the 41 batches the count at offset 9 equals the number of frames
+between the two markers, console and PowerPack event frames included. The
+tests check both. This integration acknowledges a batch only when it has
+received that many frames. A live heart rate sample that arrives between the
+two markers is not one of them: in a later recording 11 of 213 batches had
+one inside, and each announced the number of its other frames.
+
+Record (type 47), generation 5, version 18, 112 content bytes. Seen in 330
+records:
+
+| Offset | Field |
+| ---: | --- |
+| 1 | Version, 18 |
+| 3 | Record number, `u32` |
+| 7 | Strap time, `u32` |
+| 14 | Heart rate, `u8`; 0 while the strap has no reading |
+| 15 | Number of beat intervals, up to 4 |
+| 16 | Beat intervals, `u16` each, 1/1024 s |
+| 33 | Movement in g with gravity removed, `f32` |
+| 37 | Gravity as x, y, z in g, three `f32` |
+| 49 | Step count, `u16`. It starts over two seconds after the strap is put on, and when the strap restarts |
+| 55 | Activity: 0 still, 1 walking, 2 running |
+| 65 | Skin temperature in hundredths of a degree Celsius, `u16` |
+| 73 | Bits 4 and 5: rest state 0 awake, 1 still, 2 asleep, 3 up (labels unconfirmed; always 0 so far) |
+
+A second version was seen: 26, 88 bytes on the wire, in bursts of forty
+records one second apart every twenty minutes or so. It is not decoded.
+Neither are other versions or the stored records of a generation 4 strap, and
+a generation 4 strap's stored records are never requested.
+
+## Commands that are never sent
+
+The code that builds frames refuses every command that is not in the table
+above, and names these explicitly: 15, 25, 29, 32, 33, 36, 37, 38, 45, 51, 83,
+85, 99, 101, 103, 140, 142, 143, 144, 148 and 155 to 159. They forget
+pairings, discard or reposition stored records, restart or lock the strap,
+rename it, reset sensors, or transfer firmware or certificates.
+
+## Open questions
+
+- What the version 26 records hold.
+- What the rest-state bits mean through a night.
+- Whether a strap that has been paired with a phone asks a second host for an
+  encrypted link before it accepts commands.
+- Everything about generation 4 and the WHOOP MG.

@@ -1,0 +1,25 @@
+{
+  "hardware": "WHOOP 5.0 (WG50_r45, firmware 50.38.1.0) and Wireless PowerPack (hardware revision 16, firmware 3.30.7.0)",
+  "captured_date": "2026-12-23",
+  "note": "Raw advertisement data as an ESPHome Bluetooth proxy reported it. Addresses and serial numbers are replaced.",
+  "esp32_proxy_advertisements": [
+    {
+      "role": "powerpack",
+      "address": "AA:BB:CC:50:00:02",
+      "rssi": -66,
+      "raw_hex": "0201061107020012ac4202998cee111562010050110e0957424235435030303030303031"
+    },
+    {
+      "role": "strap_unpaired",
+      "address": "AA:BB:CC:50:00:01",
+      "rssi": -66,
+      "raw_hex": "020106110957484f4f50203543303030303030303111078af575582d00ce933340e1cc01004bfd"
+    },
+    {
+      "role": "strap_heart_rate_broadcast",
+      "address": "AA:BB:CC:50:00:01",
+      "rssi": -75,
+      "raw_hex": "02010603030d18110957484f4f502035433030303030303031"
+    }
+  ]
+}

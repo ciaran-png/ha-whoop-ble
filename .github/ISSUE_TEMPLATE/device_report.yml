@@ -1,0 +1,81 @@
+name: Device report
+description: Say how the integration does with your strap or PowerPack, whether it works or not.
+title: "Device report: "
+labels: ["device report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. A report helps whether everything works or nothing does: only one WHOOP 5.0 and one Wireless PowerPack have been checked so far.
+
+        The diagnostics download leaves out the Bluetooth address, the serial numbers and the device names, also inside raw packets. The README says [what it holds and what is taken out](https://github.com/ciaran-png/ha-whoop-ble#help-verify-your-strap). It is a text file: look through it before you attach it.
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      options:
+        - WHOOP 5.0
+        - WHOOP MG
+        - WHOOP 4.0
+        - Wireless PowerPack
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: revisions
+    attributes:
+      label: Hardware and firmware
+      description: As shown under Device info on the device page in Home Assistant, or in the WHOOP app.
+      placeholder: "Hardware WG50_r45, firmware 50.44.1.0"
+    validations:
+      required: false
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Broadcast (next to the WHOOP app)
+        - Standalone (in place of the WHOOP app)
+        - Does not apply (PowerPack, or setup did not get that far)
+    validations:
+      required: true
+  - type: dropdown
+    id: bluetooth
+    attributes:
+      label: How Bluetooth reaches Home Assistant
+      options:
+        - ESPHome Bluetooth proxy
+        - Bluetooth adapter on the Home Assistant machine
+        - Another kind of proxy
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Home Assistant and this integration.
+      placeholder: "Home Assistant 2026.12.3, WHOOP BLE 0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: works
+    attributes:
+      label: What works
+      description: For example, discovery, heart rate, heart rate variability, battery, the double tap, the buzz.
+    validations:
+      required: false
+  - type: textarea
+    id: fails
+    attributes:
+      label: What does not
+      description: What you expected, what happened, and anything the log says about whoop_ble.
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: On the device page select Download diagnostics, after the strap has been connected for a few minutes, and drag the file here.
+    validations:
+      required: false

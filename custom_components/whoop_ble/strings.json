@@ -1,0 +1,190 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Choose the WHOOP device to set up. Only devices that are advertising within Bluetooth range are listed, strongest signal first.",
+        "data": {
+          "address": "Device"
+        },
+        "data_description": {
+          "address": "The kind of device, the last four characters of its serial number, its signal strength and its Bluetooth address."
+        }
+      },
+      "strap": {
+        "description": "How should Home Assistant talk to {name}?\n\nSignal strength: {rssi} dBm\nReceived by: {scanner}\nBluetooth address: {address}\n\nA strap advertises its name to every Bluetooth receiver in range, so a strap found here can belong to someone else. The four characters in parentheses are the end of its serial number.",
+        "data": {
+          "mode": "Mode"
+        },
+        "data_description": {
+          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental and has not yet been run against a real strap. Do not use the WHOOP app with the same strap at the same time."
+        }
+      },
+      "standalone": {
+        "description": "Standalone mode for {name}.",
+        "data": {
+          "stored_records": "Stored records",
+          "live_heart_rate": "Live heart rate"
+        },
+        "data_description": {
+          "stored_records": "The strap stores a record every second. Reading them here provides skin temperature, steps and activity. The strap discards what has been read, so those records never reach the WHOOP app. This cannot be undone.",
+          "live_heart_rate": "Asks the strap for a heart rate reading every second while it is connected."
+        }
+      },
+      "powerpack": {
+        "description": "Do you want to set up {name}?\n\nSignal strength: {rssi} dBm\nReceived by: {scanner}\nBluetooth address: {address}\n\nA PowerPack advertises to every Bluetooth receiver in range, so one found here can belong to someone else. The four characters in parentheses are the end of its serial number."
+      }
+    },
+    "abort": {
+      "already_configured": "Device is already configured",
+      "already_in_progress": "Configuration flow is already in progress",
+      "no_devices_found": "No WHOOP devices were found within Bluetooth range",
+      "not_supported": "Device not supported"
+    }
+  },
+  "options": {
+    "abort": {
+      "no_options": "A PowerPack has no options"
+    },
+    "step": {
+      "init": {
+        "data": {
+          "mode": "Mode"
+        },
+        "data_description": {
+          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental and has not yet been run against a real strap. Do not use the WHOOP app with the same strap at the same time."
+        }
+      },
+      "standalone": {
+        "data": {
+          "stored_records": "Stored records",
+          "live_heart_rate": "Live heart rate"
+        },
+        "data_description": {
+          "stored_records": "The strap stores a record every second. Reading them here provides skin temperature, steps and activity. The strap discards what has been read, so those records never reach the WHOOP app. This cannot be undone.",
+          "live_heart_rate": "Asks the strap for a heart rate reading every second while it is connected."
+        }
+      }
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "broadcast": "Next to the WHOOP app (heart rate broadcast)",
+        "standalone": "In place of the WHOOP app (standalone, experimental)"
+      }
+    },
+    "stored_records": {
+      "options": {
+        "keep": "Leave them on the strap",
+        "read_and_clear": "Read them here and clear them from the strap"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "powerpack_attached": {
+        "name": "PowerPack attached"
+      },
+      "worn": {
+        "name": "On wrist"
+      }
+    },
+    "button": {
+      "buzz": {
+        "name": "Buzz"
+      }
+    },
+    "event": {
+      "double_tap": {
+        "name": "Double tap",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "double_tap": "Double tap"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "activity": {
+        "name": "Activity",
+        "state": {
+          "run": "Running",
+          "still": "Still",
+          "walk": "Walking"
+        }
+      },
+      "battery_voltage": {
+        "name": "Battery voltage"
+      },
+      "heart_rate": {
+        "name": "Heart rate"
+      },
+      "hrv": {
+        "name": "Heart rate variability"
+      },
+      "last_sync": {
+        "name": "Last sync"
+      },
+      "movement": {
+        "name": "Movement"
+      },
+      "rest_state": {
+        "name": "Rest state",
+        "state": {
+          "sleep": "Asleep",
+          "still": "Still",
+          "up": "Up",
+          "wake": "Awake"
+        }
+      },
+      "rr_interval": {
+        "name": "R-R interval"
+      },
+      "skin_temperature": {
+        "name": "Skin temperature"
+      },
+      "steps": {
+        "name": "Steps"
+      }
+    }
+  },
+  "issues": {
+    "heart_rate_broadcast_off": {
+      "title": "Heart Rate Broadcast is off on {name}",
+      "description": "{name} does not offer the Bluetooth heart rate service, so Home Assistant cannot read its heart rate.\n\nTurn on Heart Rate Broadcast for the strap in the WHOOP app. Home Assistant tries again every five minutes."
+    }
+  },
+  "exceptions": {
+    "buzz_failed": {
+      "message": "The strap did not buzz: {error}"
+    },
+    "buzz_needs_standalone": {
+      "message": "A strap can only be buzzed in standalone mode."
+    },
+    "device_not_found": {
+      "message": "That device is not a WHOOP strap set up in Home Assistant."
+    },
+    "not_connected": {
+      "message": "The strap is not connected."
+    }
+  },
+  "services": {
+    "buzz": {
+      "name": "Buzz",
+      "description": "Buzzes a WHOOP strap on the wrist. Works in standalone mode.",
+      "fields": {
+        "device_id": {
+          "name": "Strap",
+          "description": "The strap to buzz."
+        },
+        "pulses": {
+          "name": "Pulses",
+          "description": "How many times the strap buzzes."
+        }
+      }
+    }
+  }
+}

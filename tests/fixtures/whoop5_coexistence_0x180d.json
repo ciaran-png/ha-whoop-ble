@@ -1,0 +1,78 @@
+{
+  "description": "Heart Rate Measurement and Battery Level read over a second connection while the strap stayed connected to its phone app.",
+  "address": "AA:BB:CC:50:00:01",
+  "battery_0x2a19_pct": 87,
+  "hr_samples": [
+    {
+      "t": 1798065656.184,
+      "bpm": 97,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "0061"
+    },
+    {
+      "t": 1798065657.203,
+      "bpm": 97,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "0061"
+    },
+    {
+      "t": 1798065658.196,
+      "bpm": 97,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "0061"
+    },
+    {
+      "t": 1798065659.183,
+      "bpm": 98,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "0062"
+    },
+    {
+      "t": 1798065660.203,
+      "bpm": 99,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "0063"
+    },
+    {
+      "t": 1798065661.195,
+      "bpm": 100,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "0064"
+    },
+    {
+      "t": 1798065662.183,
+      "bpm": 102,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "0066"
+    },
+    {
+      "t": 1798065663.204,
+      "bpm": 104,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "0068"
+    },
+    {
+      "t": 1798065664.196,
+      "bpm": 104,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "0068"
+    },
+    {
+      "t": 1798065665.183,
+      "bpm": 106,
+      "rr_ms": [],
+      "rmssd_ms": null,
+      "hex": "006a"
+    }
+  ],
+  "captured_date": "2026-12-23"
+}

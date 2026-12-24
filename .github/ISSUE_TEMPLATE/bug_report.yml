@@ -1,0 +1,47 @@
+name: Problem
+description: Something that worked before has stopped, or a value is wrong.
+title: "Problem: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If this is the first report about your kind of strap, the [device report](https://github.com/ciaran-png/ha-whoop-ble/issues/new?template=device_report.yml) form asks the right questions.
+
+        The diagnostics download leaves out the Bluetooth address, the serial numbers and the device names. It is a text file: look through it before you attach it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, what happened instead, and since when.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and mode
+      placeholder: "WHOOP 5.0, firmware 50.44.1.0, broadcast mode, ESPHome proxy"
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "Home Assistant 2026.12.3, WHOOP BLE 0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Lines of the Home Assistant log that mention whoop_ble, if there are any.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: On the device page select Download diagnostics and drag the file here.
+    validations:
+      required: false

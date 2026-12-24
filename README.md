@@ -1,0 +1,560 @@
+# WHOOP BLE for Home Assistant
+
+[![HACS: custom repository](https://img.shields.io/badge/HACS-custom%20repository-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![Validate](https://github.com/ciaran-png/ha-whoop-ble/actions/workflows/validate.yml/badge.svg)](https://github.com/ciaran-png/ha-whoop-ble/actions/workflows/validate.yml)
+[![Tests](https://github.com/ciaran-png/ha-whoop-ble/actions/workflows/ci.yml/badge.svg)](https://github.com/ciaran-png/ha-whoop-ble/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Local Bluetooth for WHOOP straps and the WHOOP Wireless PowerPack: live heart
+rate, heart rate variability and battery next to the WHOOP app, or the
+strap's own sensors with the strap talking to Home Assistant alone. Home
+Assistant itself needs no cloud connection, login or API key.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+    <img src="docs/images/dashboard-light.png" alt="Home Assistant dashboard with heart rate, heart rate variability, skin temperature, steps, battery and a buzz button for a WHOOP strap" width="860">
+  </picture>
+  <br>
+  <sub>All screenshots show a simulated strap and PowerPack with made-up values. The double tap and the charging state in them have not been seen on real hardware.</sub>
+</p>
+
+> [!IMPORTANT]
+> **Where this stands.** Broadcast mode has been run on a real WHOOP 5.0
+> through an ESPHome Bluetooth proxy, next to the WHOOP app. Standalone mode
+> is built from sessions recorded on that strap and reproduces them in its
+> tests, but it has not yet been run against a strap from Home Assistant.
+> Treat standalone mode as experimental, and read
+> [How well is it tested?](#how-well-is-it-tested) before relying on anything.
+
+## Contents
+
+- [Two ways to use a strap](#two-ways-to-use-a-strap)
+- [How well is it tested?](#how-well-is-it-tested)
+- [Active hardware research: overnight sleep and remaining telemetry roadmap](#active-hardware-research-overnight-sleep-and-remaining-telemetry-roadmap)
+- [Screenshots](#screenshots)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Setup](#setup)
+- [Entities](#entities)
+- [Actions](#actions)
+- [Example automations](#example-automations)
+- [What is sent to the strap](#what-is-sent-to-the-strap)
+- [Limitations](#limitations)
+- [How it works](#how-it-works)
+- [Troubleshooting](#troubleshooting)
+- [Help verify your strap](#help-verify-your-strap)
+- [Development](#development)
+- [License and disclaimer](#license-and-disclaimer)
+
+## Two ways to use a strap
+
+You choose a mode when you add a strap, and can change it later under
+**Configure**.
+
+| | Broadcast mode | Standalone mode |
+| --- | --- | --- |
+| **For** | A strap you use with the WHOOP app | A strap the WHOOP app no longer connects to |
+| **How** | Home Assistant connects next to the app and reads the standard Bluetooth heart rate and battery services | Home Assistant talks to the strap in place of the app |
+| **You need** | *Heart Rate Broadcast* turned on for the strap in the WHOOP app | Nothing but the strap |
+| **You get** | Heart rate once a second, heart rate variability, battery, and whether the strap is connected | The same, plus on-wrist, charging, PowerPack attached, battery voltage, a double tap event, a wrist buzz, and optionally skin temperature, steps and activity |
+| **Sent to the strap** | No commands | A short list of commands, see [What is sent to the strap](#what-is-sent-to-the-strap) |
+| **WHOOP app** | Keeps its connection: the strap serves the app and Home Assistant at once | Do not use it with the same strap at the same time |
+
+The Wireless PowerPack is its own Bluetooth device. Home Assistant finds it
+separately and reads its battery level every half hour while it is in range.
+
+Standalone mode reads the strap's own sensors. It does not provide WHOOP's
+Recovery, Strain or Sleep scores: nothing the strap sent in the recordings
+carries them. If you want those in Home Assistant, an integration that uses
+WHOOP's developer API is the tool for that; this one works next to it.
+
+## How well is it tested?
+
+All hardware results below come from one retail WHOOP 5.0 (hardware
+`WG50_r45`) and one Wireless PowerPack (hardware revision `16`, firmware
+`3.30.7.0`), on 2026-12-23. The strap started the day on firmware `50.38.1.0`
+and updated itself to `50.44.1.0` during the evening; what was run on which
+is said below. Only an ESPHome Bluetooth
+proxy (ESPHome 2026.7.3) was used; a Bluetooth adapter in the Home Assistant
+machine has not been tried.
+
+**Run on hardware, through Home Assistant 2026.10.4**
+
+| What | Result |
+| --- | --- |
+| Discovery | Advertisements of the strap and the PowerPack, received through the proxy, started the setup flows |
+| Broadcast mode | Sessions of two to thirty minutes on both firmware versions, while the strap stayed connected to the WHOOP app: one heart rate reading a second, battery, model, hardware and firmware revision |
+| Beat intervals and heart rate variability | The strap sends beat intervals with the heart rate while the wearer keeps still, and hardly any during movement. Over the longest run of back-to-back readings (39 seconds) they add up to the clock within 1.3 % when read as 1/1024 s, the unit of the Bluetooth heart rate service, against 3.7 % when read as milliseconds. At rest the integration showed 57 ms; the same intervals computed by hand give 59 ms |
+| Off the wrist | The strap reports a heart rate of 0, which is shown as unknown |
+| A strap that restarts | When the strap restarted after its firmware update, Home Assistant reconnected by itself after 16 seconds |
+| Against a second wearable | With an Amazfit Helio Strap on the other wrist for four minutes, the two heart rates followed each other (correlation 0.76); the WHOOP read 4 bpm higher on average |
+| PowerPack | Home Assistant read battery level, model, hardware and firmware revision through the same proxy |
+
+**Recorded from hardware, replayed in the tests**
+
+The repository contains nine sanitized files from seven recordings
+(`tests/fixtures/`). The tests feed them to the integration as if a strap
+were connected.
+
+| What | Recording |
+| --- | --- |
+| Opening a session, battery, on-wrist state, PowerPack information, live heart rate stream | A session with the strap before it was paired with anything |
+| Setting the clock, reading and acknowledging stored records, the wrist buzz | A session between the strap and the WHOOP app. Fed the strap's side of that session, the integration sends the same 40 acknowledgements the app sent, in the same order |
+| Stored records: heart rate, skin temperature, steps, activity, gravity | 330 one-second records from that session. In each of its 41 batches the number of frames the strap announces equals the number it sent |
+| Events pushed as they happen: on wrist, battery level with voltage | The same session |
+| Heart rate and battery next to the app | Ten heart rate notifications read over a second connection |
+| Beat intervals, heart rate variability and a strap without a reading | Heart rate notifications from the sessions through Home Assistant listed above |
+| Double tap, on wrist, charging and PowerPack attached, each pushed by the strap the moment it happened, and stored as a copy that comes back when the stored records are next read | A session between the strap (firmware `50.44.1.0`) and the WHOOP app, with the wearer tapping the strap, taking it off, and attaching the PowerPack at noted times |
+| Beat intervals in the strap's own stream and stored records | The same session: the numbers are identical to those of the standard heart rate service for the same seconds |
+| The session opening of firmware `50.44.1.0` | The same session |
+
+**Not checked on hardware yet**
+
+- **Standalone mode as a whole, driven by Home Assistant.** Every exchange it
+  makes was recorded from the strap, but the recordings were made with other
+  software. If the strap refuses a command until the link is encrypted, Home
+  Assistant asks its Bluetooth stack to pair with it; that is untested.
+- **Double tap, charging, on wrist and PowerPack attached in Home Assistant.**
+  The strap pushes each of these the moment it happens: seven double taps,
+  taking the strap off and putting it on, and attaching and removing the
+  PowerPack were all recorded that way. What Home Assistant does with them is
+  tested against those recordings, but has not run live, because that needs
+  standalone mode.
+- **Rest state** (`wake`, `still`, `sleep`, `up`). The bits were 0 in every
+  recorded record and the labels are unconfirmed; the sensor is disabled by
+  default.
+- **WHOOP MG.** According to protocol research it uses the same Bluetooth
+  service as the 5.0. Not tested.
+- **WHOOP 4.0.** Implemented from protocol research, with no hardware and no
+  recording: broadcast mode, and in standalone mode battery, live heart rate
+  and the wrist buzz only. Its stored records are never read.
+- **Battery life** of a strap that Home Assistant stays connected to.
+
+The test suite runs on Home Assistant 2026.10.4 and 2026.12.3.
+
+## Active hardware research: overnight sleep and remaining telemetry roadmap
+
+This is a first release of ongoing work, and nothing below is a promise. What
+is hardware-verified today, on the retail `WG50_r45` strap (firmware
+`50.38.1.0`) and its PowerPack (firmware `3.30.7.0`), is listed in the
+section above.
+
+An overnight recording of the same strap is being made on the night of
+2026-12-23 to 2026-12-24, to look at what daytime recordings cannot show:
+
+1. **Beat intervals through a night and heart rate variability.** How densely
+   the strap sends intervals during low-motion sleep, whether its own stream
+   and stored records carry them too, and how the value computed here
+   compares with the app's morning figure.
+2. **Sleep.** What the rest-state bits of the stored records, and the bytes
+   next to them, do at sleep onset, at wake-ups and through the night.
+3. **Optical and blood oxygen records.** In the evening the strap wrote a
+   second kind of record, in bursts of forty every twenty minutes or so. This
+   release does not decode it. What it and any other kind hold, at night in
+   particular, is open.
+4. **Firmware changes.** The strap updated itself from `50.38.1.0` to
+   `50.44.1.0` during the evening. The newer firmware answers a newer
+   revision of the command that opens a session, which the integration now
+   tries first. Whatever else differs is still to be checked.
+
+Until those are decoded and checked, the entities that depend on them stay
+out, disabled by default, or marked as unverified.
+
+## Screenshots
+
+All of these are from a simulated strap and PowerPack.
+
+**Discovery.** Straps and PowerPacks in range appear under *Discovered*.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/discovery-dark.png">
+    <img src="docs/images/discovery-light.png" alt="Three discovered devices: two WHOOP straps and a WHOOP PowerPack" width="760">
+  </picture>
+</p>
+
+**A strap in standalone mode**, with its stored records read.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/device-strap-standalone-dark.png">
+    <img src="docs/images/device-strap-standalone-light.png" alt="Device page of a WHOOP strap in standalone mode with its controls, sensors, event and diagnostics" width="760">
+  </picture>
+</p>
+
+**A strap in broadcast mode** and **a PowerPack.**
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/device-strap-broadcast-dark.png">
+    <img src="docs/images/device-strap-broadcast-light.png" alt="Device page of a WHOOP strap in broadcast mode with heart rate, heart rate variability and battery" width="760">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/device-powerpack-dark.png">
+    <img src="docs/images/device-powerpack-light.png" alt="Device page of a WHOOP Wireless PowerPack with its battery level" width="760">
+  </picture>
+</p>
+
+## Requirements
+
+- Home Assistant 2026.10 or newer.
+- An [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
+  with `active: true`, or a Bluetooth adapter Home Assistant can connect
+  with (it should work, but only a proxy has been tried). A strap takes one of
+  the proxy's connections for as long as it is in range.
+- A WHOOP 5.0 strap. WHOOP MG and WHOOP 4.0 are implemented but untested, see
+  [How well is it tested?](#how-well-is-it-tested)
+- For broadcast mode: *Heart Rate Broadcast* turned on for the strap in the
+  WHOOP app.
+
+## Installation
+
+### HACS
+
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-whoop-ble&category=integration)
+
+1. In HACS, open the menu, choose **Custom repositories** and add
+   `https://github.com/ciaran-png/ha-whoop-ble` as an **Integration**.
+2. Install **WHOOP BLE** and restart Home Assistant.
+
+The integration is not in the HACS default list yet. It will be proposed
+there once the overnight records are decoded and more than one strap has been
+checked; until then it is added as a custom repository.
+
+### Manual
+
+Copy `custom_components/whoop_ble` into the `custom_components` folder of your
+Home Assistant configuration and restart Home Assistant.
+
+## Setup
+
+Straps and PowerPacks in range show up under **Settings > Devices & services
+> Discovered**. You can also choose **Add integration > WHOOP BLE** and pick
+one from a list, strongest signal first.
+
+### Is it yours?
+
+A strap advertises its name to every Bluetooth receiver in range, so Home
+Assistant also finds the straps of neighbors and guests. Each device is named
+by the last four characters of its serial number, and the first step shows
+the signal strength, the adapter or proxy that received it and its Bluetooth
+address. Use **Ignore** for devices that are not yours.
+
+### Choosing the mode
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-mode-dark.png">
+    <img src="docs/images/setup-mode-light.png" alt="Setup step asking whether Home Assistant should work next to the WHOOP app or in place of it" width="520">
+  </picture>
+</p>
+
+Standalone mode then asks what to do with the records the strap has stored,
+and whether to ask for a live heart rate.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-standalone-dark.png">
+    <img src="docs/images/setup-standalone-light.png" alt="Setup step for standalone mode with the stored records choice and the live heart rate switch" width="520">
+  </picture>
+</p>
+
+- **Leave them on the strap** (the default). Nothing is removed from the
+  strap. You get everything except skin temperature, steps and activity.
+- **Read them here and clear them from the strap.** The strap stores one
+  record a second. Home Assistant reads them every two minutes and
+  acknowledges each batch, which makes the strap discard it. Those records
+  then never reach the WHOOP app, and this cannot be undone. Choose it only
+  for a strap you no longer use with the app.
+- **Live heart rate** (on by default) asks the strap for a reading every
+  second while it is connected. With it off, the heart rate comes from the
+  stored records every two minutes, or not at all if those stay on the
+  strap, and there is no heart rate variability.
+
+## Entities
+
+Names are given as Home Assistant shows them. *Disabled* means the entity
+exists but has to be enabled on the device page.
+
+### Strap, both modes
+
+| Entity | Type | Notes |
+| --- | --- | --- |
+| Heart rate | Sensor, bpm | Once a second while connected (in standalone mode: with *Live heart rate* on). Unknown while the strap has no reading, for example off the wrist |
+| Heart rate variability | Sensor, ms | RMSSD over the last two minutes of beat intervals, computed here. The strap sends intervals while the wearer keeps still; the sensor keeps its last value in between, for up to ten minutes |
+| R-R interval | Sensor, ms | The latest beat interval between 300 and 2000 ms. Disabled |
+| Battery | Sensor, % | Whole percent; one decimal on a 5.0 or MG in standalone mode. Diagnostic |
+| Connectivity | Binary sensor | Whether a session with the strap is open, which also tells whether the strap is in range. Diagnostic |
+| Signal strength | Sensor, dBm | Diagnostic, disabled |
+
+### Strap, standalone mode
+
+| Entity | Type | Notes |
+| --- | --- | --- |
+| On wrist | Binary sensor | From the strap's own wear detection, read when the session opens and updated when the strap reports a change |
+| Charging | Binary sensor | Diagnostic. Unknown until the strap reports a change |
+| PowerPack attached | Binary sensor | Diagnostic. Unknown until the strap reports a change |
+| Battery voltage | Sensor, V | Diagnostic. Arrives with the strap's battery reports |
+| Double tap | Event | Fires `double_tap`. Always available, also while the strap is away. See [How well is it tested?](#how-well-is-it-tested) |
+| Buzz | Button | Buzzes the strap twice. The [action](#actions) takes a pulse count |
+
+With **Read them here and clear them from the strap**:
+
+| Entity | Type | Notes |
+| --- | --- | --- |
+| Skin temperature | Sensor, °C | From the newest stored record, once per read |
+| Steps | Sensor | The strap's running step count. It starts over shortly after the strap is put on |
+| Activity | Sensor | Still, walking or running |
+| Movement | Sensor, g | Acceleration with gravity removed. Disabled |
+| Rest state | Sensor | Awake, still, asleep or up. Unconfirmed, disabled |
+| Last sync | Sensor, time | When the stored records were last read to the end. Diagnostic |
+
+### PowerPack
+
+| Entity | Type | Notes |
+| --- | --- | --- |
+| Battery | Sensor, % | Read every half hour while the PowerPack is in range. Diagnostic |
+| Last sync | Sensor, time | When it was last read. Diagnostic |
+| Signal strength | Sensor, dBm | Diagnostic, disabled |
+
+## Actions
+
+`whoop_ble.buzz` buzzes a strap on the wrist. It works in standalone mode.
+
+```yaml
+action: whoop_ble.buzz
+data:
+  device_id: 0123456789abcdef0123456789abcdef
+  pulses: 3
+```
+
+`pulses` is 1 to 8 on a WHOOP 5.0 or MG (two is what was recorded; other
+counts are untested). A WHOOP 4.0 runs one fixed pattern.
+
+## Example automations
+
+Toggle a lamp with a double tap on the strap:
+
+```yaml
+automation:
+  - alias: Double tap toggles the bedside lamp
+    triggers:
+      - trigger: state
+        entity_id: event.whoop_0001_double_tap
+        not_from: unavailable
+        not_to: unavailable
+    actions:
+      - action: light.toggle
+        target:
+          entity_id: light.bedside
+```
+
+Say when the PowerPack needs charging:
+
+```yaml
+automation:
+  - alias: PowerPack is low
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.whoop_powerpack_0001_battery
+        below: 20
+    actions:
+      - action: notify.notify
+        data:
+          message: The WHOOP PowerPack is below 20 %.
+```
+
+Buzz the strap when the washing machine is done:
+
+```yaml
+automation:
+  - alias: Laundry done, buzz the wrist
+    triggers:
+      - trigger: state
+        entity_id: sensor.washer_status
+        to: finished
+    actions:
+      - action: button.press
+        target:
+          entity_id: button.whoop_0001_buzz
+```
+
+## What is sent to the strap
+
+**Broadcast mode: no commands.** Home Assistant subscribes to the standard
+Heart Rate Measurement and Battery Level characteristics, which is the only
+thing it writes, and reads the Device Information service. If the strap does not
+offer the heart rate service, Home Assistant reads the battery, raises a
+repair notice, disconnects and tries again every five minutes, so that it
+does not hold a connection the WHOOP app may need.
+
+**Standalone mode** sends only these, and the code cannot build any other
+command:
+
+| Purpose | When |
+| --- | --- |
+| Open the session and read battery, serial number and firmware, with the newest revision of the command the strap accepts | On connecting (5.0, MG) |
+| Set the strap's clock to the current time | On connecting (5.0, MG) |
+| Read the on-wrist state and what the strap knows about its PowerPack | On connecting (5.0, MG) |
+| Ask for events to be pushed | On connecting (5.0, MG) |
+| Start and stop the live heart rate stream | With *Live heart rate* on: on connecting, and off again before disconnecting |
+| Read the battery level | Every ten minutes |
+| Buzz the wrist | When you press the button or call the action |
+| Read the range of stored records, start and stop their transfer, acknowledge a batch | Only with *Read them here and clear them from the strap*, on a 5.0 or MG |
+
+Commands that restart or lock the strap, forget its pairings, rename it,
+discard or reposition its stored records, reset its sensors, or transfer
+firmware or certificates are refused by the code that builds frames, whatever
+asks for them. The tests check this for every command number.
+
+An acknowledgement is only sent for a batch that arrived whole, as many
+frames as its end marker announces, and has been taken in, with the token of
+that batch. A batch that was not acknowledged is sent again by the strap the
+next time. What the records say is shown once per read, from the newest
+record: a strap that comes back after hours does not run the sensors through
+everything it stored.
+
+If the strap refuses a command until the link is encrypted, Home Assistant
+asks its Bluetooth stack to pair with the strap. This is untested.
+
+## Limitations
+
+- **A silent strap reads unknown.** On its charger or PowerPack the strap
+  stops reporting its heart rate while the connection stays open. A heart
+  rate that has not been repeated for ten seconds is no longer shown.
+- **In range only.** Values arrive while the strap is connected to a
+  Bluetooth adapter or proxy of Home Assistant. Nothing is filled in
+  afterwards for the time it was away: stored records are used for the
+  newest values, not written into Home Assistant's history.
+- **One connection, held open.** A strap occupies one connection of the
+  adapter or proxy for as long as it is in range. A PowerPack is connected for
+  a few seconds every half hour.
+- **Not WHOOP's numbers.** Heart rate variability is computed here from beat
+  intervals over two minutes. It is not the figure the WHOOP app shows.
+- **Steps** are the strap's own running count, which starts over shortly
+  after the strap is put on and when it restarts. Home Assistant treats it as
+  a counter that can start over. On two walks of 100 counted steps the strap
+  counted 138 and 163, and called part of the second walk running.
+- **Stored records are cleared for good.** See [Setup](#choosing-the-mode).
+- **Battery.** How much a permanent connection, or the live heart rate
+  stream, costs the strap has not been measured.
+- **Anyone in range can see it too.** A strap advertises its name, which
+  contains its serial number, and with Heart Rate Broadcast on it serves its
+  heart rate to any device that connects, as heart rate monitors do.
+
+## How it works
+
+A WHOOP strap is a Bluetooth LE peripheral. With Heart Rate Broadcast on it
+offers the standard Heart Rate service (`0x180D`) and accepts a second
+connection next to the WHOOP app: that is all broadcast mode uses.
+
+Standalone mode uses the strap's own service. Commands and responses are
+frames with a length, a header checksum and a CRC-32; events the strap
+pushes, the live heart rate stream and the stored records arrive on separate
+characteristics. Stored records come in batches that end with a token, and
+acknowledging the token makes the strap discard the batch. The layouts are
+written down in [docs/protocol.md](docs/protocol.md), each marked with whether
+it has been seen on hardware.
+
+The integration is implemented from protocol research and from recordings of
+the author's own hardware. It contains no code, firmware or keys from WHOOP.
+
+## Troubleshooting
+
+- **The strap is not discovered.** A strap that is connected to the phone
+  with Heart Rate Broadcast off may not advertise at all. Turn Heart Rate
+  Broadcast on in the WHOOP app, or move the phone out of range. An ESPHome
+  proxy without `active: true` never reports the strap as something to set
+  up, because Home Assistant has to be able to connect to it.
+- **"Heart Rate Broadcast is off" repair notice.** The strap accepted the
+  connection but does not offer the heart rate service. Turn Heart Rate
+  Broadcast on for the strap in the WHOOP app; Home Assistant tries again
+  every five minutes.
+- **Entities are unavailable.** They are while no session is open. Check the
+  *Connectivity* sensor and the signal strength shown during setup: below
+  about -85 dBm connections become unreliable. An ESPHome proxy needs
+  `active: true` and a free connection.
+- **Heart rate variability stays unknown.** It needs beat intervals, and the
+  strap sends hardly any while the wrist moves. Keep still for a minute.
+- **Skin temperature, steps and activity are missing.** They exist only in
+  standalone mode with the stored records read, on a 5.0 or MG.
+- **Something else.** Download the diagnostics from the device page and open
+  an [issue](https://github.com/ciaran-png/ha-whoop-ble/issues/new/choose).
+  What the download holds, and what is taken out of it, is listed under
+  [Help verify your strap](#help-verify-your-strap).
+
+## Help verify your strap
+
+One WHOOP 5.0 and one Wireless PowerPack have been checked. A report from any
+other strap, firmware or adapter is useful, whether everything works or
+nothing does: WHOOP MG and WHOOP 4.0 in particular, and standalone mode on any
+strap.
+
+1. Add the strap and let it run for a few minutes in the mode you use. If
+   something only goes wrong now and then, wait until it has.
+2. On the device page, select **Download diagnostics**.
+3. Open a [device report](https://github.com/ciaran-png/ha-whoop-ble/issues/new?template=device_report.yml)
+   and attach the file. The form asks for the model, the firmware shown on the
+   device page, the mode and how Bluetooth reaches Home Assistant.
+
+**What the download holds**
+
+- The settings of the entry, the value of everything the entities show, and
+  counters of the session.
+- The Bluetooth services the device offers.
+- The last packet of each kind the device sent, as raw bytes. That is what
+  lets a layout nobody has looked at be worked out. Raw packets hold the same
+  kind of readings the entities show.
+- What Home Assistant adds to every diagnostics download: its version, how it
+  is installed and the custom integrations in use.
+
+**What is taken out**
+
+- The Bluetooth address of the device, in every byte order a strap has been
+  seen to write it, and the address of the adapter or proxy that received it.
+- Serial numbers and device names, also inside raw packets, and every piece
+  of text of eight or more characters in a packet, whatever it says. The
+  strap's answer when a session opens holds its serial number and a second
+  identifier, both as text.
+- The address and serial number of a PowerPack the strap names, and those of
+  every other WHOOP device set up in Home Assistant.
+- Packets of the kinds known to carry an address, a serial number or free
+  text are counted and not kept: the strap's console text, PowerPack events,
+  the strap's answer about its PowerPack, the event with what it reads from
+  an attached PowerPack, and the events a strap stores when it starts.
+
+A packet of a kind nobody has decoded could still hold something specific to
+your strap in a form that is not known here. The download is a text file:
+look through it before you attach it.
+
+## Development
+
+Python 3.14 is needed.
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -r requirements_test.txt
+.venv/bin/python -m pytest
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+.venv/bin/python scripts/audit_no_secrets.py
+```
+
+`requirements_test.txt` installs Home Assistant 2026.12.3 and
+`requirements_test_min.txt` Home Assistant 2026.10.4; CI runs the tests on
+both. `tests/sim.py` holds simulated devices, including one that answers with
+the frames of a recorded session. `scripts/audit_no_secrets.py` fails if a
+file contains a hardware address, a serial number or another identifier of a
+real device; the recordings in `tests/fixtures/` have theirs replaced.
+
+## License and disclaimer
+
+MIT, see [LICENSE](LICENSE).
+
+This project is not affiliated with, endorsed by or supported by WHOOP, Inc.
+WHOOP is a trademark of its owner and is used here only to say what the
+integration works with. It is not a medical device and its values are not
+medical information. Use it at your own risk.

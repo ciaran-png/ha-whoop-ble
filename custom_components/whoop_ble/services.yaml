@@ -1,0 +1,14 @@
+buzz:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: whoop_ble
+    pulses:
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 8
+          mode: slider

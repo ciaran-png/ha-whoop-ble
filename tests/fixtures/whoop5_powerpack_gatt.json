@@ -1,0 +1,118 @@
+[
+  {
+    "service": "0000180f-0000-1000-8000-00805f9b34fb",
+    "chars": [
+      {
+        "uuid": "00002a19-0000-1000-8000-00805f9b34fb",
+        "props": [
+          "read",
+          "notify"
+        ],
+        "handle": 17,
+        "val_hex": "03",
+        "val_txt": "\u0003"
+      }
+    ]
+  },
+  {
+    "service": "0000180a-0000-1000-8000-00805f9b34fb",
+    "chars": [
+      {
+        "uuid": "00002a24-0000-1000-8000-00805f9b34fb",
+        "props": [
+          "read"
+        ],
+        "handle": 21,
+        "val_hex": "576972656c65737320506f7765725061636b",
+        "val_txt": "Wireless PowerPack"
+      },
+      {
+        "uuid": "00002a29-0000-1000-8000-00805f9b34fb",
+        "props": [
+          "read"
+        ],
+        "handle": 23,
+        "val_hex": "57484f4f50",
+        "val_txt": "WHOOP"
+      },
+      {
+        "uuid": "00002a25-0000-1000-8000-00805f9b34fb",
+        "props": [
+          "read"
+        ],
+        "handle": 25,
+        "val_hex": "4235435030303030303031",
+        "val_txt": "B5CP0000001"
+      },
+      {
+        "uuid": "00002a26-0000-1000-8000-00805f9b34fb",
+        "props": [
+          "read"
+        ],
+        "handle": 27,
+        "val_hex": "332e33302e372e30",
+        "val_txt": "3.30.7.0"
+      },
+      {
+        "uuid": "00002a27-0000-1000-8000-00805f9b34fb",
+        "props": [
+          "read"
+        ],
+        "handle": 29,
+        "val_hex": "3136",
+        "val_txt": "16"
+      }
+    ]
+  },
+  {
+    "service": "11500001-6215-11ee-8c99-0242ac120002",
+    "chars": [
+      {
+        "uuid": "11500002-6215-11ee-8c99-0242ac120002",
+        "props": [
+          "write-without-response",
+          "write"
+        ],
+        "handle": 32,
+        "val_hex": null,
+        "val_txt": null
+      },
+      {
+        "uuid": "11500003-6215-11ee-8c99-0242ac120002",
+        "props": [
+          "notify"
+        ],
+        "handle": 34,
+        "val_hex": null,
+        "val_txt": null
+      },
+      {
+        "uuid": "11500007-6215-11ee-8c99-0242ac120002",
+        "props": [
+          "notify"
+        ],
+        "handle": 37,
+        "val_hex": null,
+        "val_txt": null
+      },
+      {
+        "uuid": "11500005-6215-11ee-8c99-0242ac120002",
+        "props": [
+          "notify"
+        ],
+        "handle": 40,
+        "val_hex": null,
+        "val_txt": null
+      },
+      {
+        "uuid": "11500004-6215-11ee-8c99-0242ac120002",
+        "props": [
+          "notify"
+        ],
+        "handle": 43,
+        "val_hex": null,
+        "val_txt": null
+      }
+    ]
+  }
+]

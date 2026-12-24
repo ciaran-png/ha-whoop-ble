@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0, 2026-12-23
+
+First release.
+
+- WHOOP straps in broadcast mode: heart rate once a second, heart rate variability from the beat intervals the strap sends while the wearer keeps still, battery, and whether the strap is connected, read from the standard Bluetooth services next to the WHOOP app. No commands are sent to the strap. Run on a WHOOP 5.0 (hardware `WG50_r45`, firmware `50.38.1.0` and `50.44.1.0`) through an ESPHome Bluetooth proxy.
+- WHOOP straps in standalone mode: the same, plus on-wrist, charging, PowerPack attached, battery voltage, a double tap event, a wrist buzz, and optionally skin temperature, steps and activity from the strap's stored records. Built from sessions recorded on that strap and replayed in the tests. Not yet run against a strap from Home Assistant: experimental.
+- WHOOP Wireless PowerPack: battery level, read every half hour. Run on one PowerPack (hardware revision `16`, firmware `3.30.7.0`).
+- WHOOP MG and WHOOP 4.0 are implemented from protocol research and untested. A WHOOP 4.0's stored records are never read.
+- Setup shows the signal strength and the adapter or proxy that received a device, and names it by the end of its serial number.
+- The diagnostics download holds the services a device offers and the last packet of each kind it sent, with Bluetooth addresses, serial numbers and device names taken out, so that a strap or firmware nobody has checked can be reported.
+- Commands that restart, lock or rename a strap, change its pairings, discard its stored records or transfer firmware cannot be built.
+- Tested against Home Assistant 2026.10.4 and 2026.12.3.

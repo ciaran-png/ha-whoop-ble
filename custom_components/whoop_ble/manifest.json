@@ -1,0 +1,31 @@
+{
+  "domain": "whoop_ble",
+  "name": "WHOOP BLE",
+  "bluetooth": [
+    {
+      "connectable": true,
+      "service_uuid": "fd4b0001-cce1-4033-93ce-002d5875f58a"
+    },
+    {
+      "connectable": true,
+      "service_uuid": "61080001-8d6d-82b8-614a-1c8cb0f8dcc6"
+    },
+    {
+      "connectable": true,
+      "service_uuid": "11500001-6215-11ee-8c99-0242ac120002"
+    },
+    {
+      "connectable": true,
+      "local_name": "WHOOP*"
+    }
+  ],
+  "codeowners": ["@ciaran-png"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/ciaran-png/ha-whoop-ble",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/ciaran-png/ha-whoop-ble/issues",
+  "requirements": ["bleak-retry-connector>=3.5.0"],
+  "version": "0.1.0"
+}
