@@ -3228,12 +3228,13 @@ async def test_a_disconnect_while_an_acknowledgement_waits_for_its_answer_is_not
     # The strap takes the acknowledgement, but the connection breaks before
     # its answer is out.
     strap.on_acknowledge = _lose_the_connection
-    with patch("custom_components.whoop_ble.link.COMMAND_TIMEOUT", 3.0):
+    # Without the fix this took as long as a command may wait for its answer.
+    with patch("custom_components.whoop_ble.link.COMMAND_TIMEOUT", 30.0):
         coordinator = await start(reading_entry())
         await wait_for(lambda: strap.acknowledged == [TOKEN_A])
         assert not strap.connected
         assert strap.connections == 1
-        await wait_for(lambda: not coordinator.state.connected, timeout=0.5)
+        await wait_for(lambda: not coordinator.state.connected, timeout=5.0)
 
 
 async def test_a_disconnect_after_the_end_marker_gets_the_batch_offered_again(
