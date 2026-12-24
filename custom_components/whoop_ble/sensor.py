@@ -20,12 +20,14 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coordinator import WhoopConfigEntry, WhoopCoordinator
 from .entity import WhoopEntity, async_remove_stale_entities
 from .models import WhoopState
 from .protocol import DeviceKind, Generation
 from .protocol.const import ACTIVITY_LABELS, REST_STATE_LABELS
+from .sleep import AWAKE, DEEP, LIGHT, REM, STAGES, SleepSummary
 
 PARALLEL_UPDATES = 0
 
@@ -61,6 +63,47 @@ class WhoopSensorDescription(SensorEntityDescription):
     exists_fn: Callable[[WhoopCoordinator], bool] = _always
     # Whether the value only holds while a session with the strap is open.
     needs_session: bool = True
+    # Whether the value describes something that is over, and so stays while
+    # the strap is away.
+    always_available: bool = False
+
+
+def _night[T](
+    value_fn: Callable[[SleepSummary], T],
+) -> Callable[[WhoopState], T | None]:
+    """Return a value of the last sleep that ended, once there is one."""
+
+    def value(state: WhoopState) -> T | None:
+        return value_fn(state.last_sleep) if state.last_sleep is not None else None
+
+    return value
+
+
+def _night_sensor(
+    key: str, value_fn: Callable[[SleepSummary], SensorValue], **kwargs: object
+) -> WhoopSensorDescription:
+    """Describe a sensor of the last sleep, as estimated from the records."""
+    return WhoopSensorDescription(
+        key=key,
+        value_fn=_night(value_fn),
+        exists_fn=_stored_records,
+        needs_session=False,
+        always_available=True,
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
+def _minutes(key: str, stage: str | None = None) -> WhoopSensorDescription:
+    """Describe a length of time of the last sleep: all of it, or one stage."""
+    return _night_sensor(
+        key,
+        lambda night: round(
+            night.sleep_minutes if stage is None else night.minutes[stage]
+        ),
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        state_class=SensorStateClass.MEASUREMENT,
+    )
 
 
 SENSORS: tuple[WhoopSensorDescription, ...] = (
@@ -156,6 +199,65 @@ SENSORS: tuple[WhoopSensorDescription, ...] = (
         value_fn=lambda state: state.blood_oxygen,
         exists_fn=_stored_records,
     ),
+    # Estimated here from the stored records: see sleep.py.
+    WhoopSensorDescription(
+        key="sleep_stage",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(STAGES),
+        value_fn=lambda state: state.sleep_stage,
+        exists_fn=_stored_records,
+    ),
+    _night_sensor(
+        "sleep_start",
+        lambda night: dt_util.utc_from_timestamp(night.start),
+        device_class=SensorDeviceClass.TIMESTAMP,
+    ),
+    _night_sensor(
+        "sleep_end",
+        lambda night: dt_util.utc_from_timestamp(night.end),
+        device_class=SensorDeviceClass.TIMESTAMP,
+    ),
+    _minutes("sleep_duration"),
+    _minutes("sleep_awake", AWAKE),
+    _minutes("sleep_light", LIGHT),
+    _minutes("sleep_deep", DEEP),
+    _minutes("sleep_rem", REM),
+    _night_sensor(
+        "resting_heart_rate",
+        lambda night: night.resting_heart_rate,
+        native_unit_of_measurement="bpm",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+    ),
+    _night_sensor(
+        "sleep_hrv",
+        lambda night: night.hrv_rmssd_ms,
+        native_unit_of_measurement=UnitOfTime.MILLISECONDS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+    ),
+    _night_sensor(
+        "respiratory_rate",
+        lambda night: night.respiratory_rate,
+        native_unit_of_measurement="breaths/min",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+    ),
+    _night_sensor(
+        "sleep_blood_oxygen",
+        lambda night: night.blood_oxygen,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+    ),
+    _night_sensor(
+        "sleep_skin_temperature",
+        lambda night: night.skin_temperature,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+    ),
     WhoopSensorDescription(
         key="last_sync",
         device_class=SensorDeviceClass.TIMESTAMP,
@@ -207,6 +309,7 @@ class WhoopSensor(WhoopEntity, SensorEntity):
         super().__init__(coordinator, description.key)
         self.entity_description = description
         self._needs_session = description.needs_session
+        self._always_available = description.always_available
         if description.key == "battery":
             # A generation 5 strap reports tenths of a percent to a session
             # in standalone mode. Everything else reports whole percent.

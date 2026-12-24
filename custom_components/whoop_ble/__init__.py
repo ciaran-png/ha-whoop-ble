@@ -11,10 +11,16 @@ from homeassistant.const import ATTR_DEVICE_ID, Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .const import ATTR_PULSES, DEFAULT_BUZZ_PULSES, DOMAIN, SERVICE_BUZZ
-from .coordinator import WhoopConfigEntry, WhoopCoordinator
+from .coordinator import (
+    SLEEP_STORE_VERSION,
+    WhoopConfigEntry,
+    WhoopCoordinator,
+    sleep_store_key,
+)
 from .protocol import DeviceKind
 from .protocol.const import MAX_BUZZ_PULSES
 
@@ -71,6 +77,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: WhoopConfigEntry) -> bool:
     """Set up a WHOOP device from a config entry."""
     coordinator = WhoopCoordinator(hass, entry)
+    await coordinator.async_load()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Only once every platform has subscribed: the session starts at once.
@@ -83,3 +90,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: WhoopConfigEntry) -> bo
     if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         await entry.runtime_data.async_stop()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: WhoopConfigEntry) -> None:
+    """Forget what was kept of a device that is removed."""
+    await Store[dict](
+        hass, SLEEP_STORE_VERSION, sleep_store_key(entry.entry_id)
+    ).async_remove()

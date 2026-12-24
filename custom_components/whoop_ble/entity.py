@@ -39,6 +39,9 @@ class WhoopEntity(CoordinatorEntity[WhoopCoordinator]):
     # Whether the entity only has a value while a session with the strap is
     # open. Otherwise it keeps its value while the device is in range.
     _needs_session = True
+    # Whether the entity describes something that is over, and so has its
+    # value whether or not the device is here.
+    _always_available = False
 
     def __init__(self, coordinator: WhoopCoordinator, key: str) -> None:
         """Initialize the entity."""
@@ -68,6 +71,8 @@ class WhoopEntity(CoordinatorEntity[WhoopCoordinator]):
     @property
     def available(self) -> bool:
         """Return whether the entity has something current to show."""
+        if self._always_available:
+            return True
         if self._needs_session:
             return self.coordinator.in_session
         return self.coordinator.in_range

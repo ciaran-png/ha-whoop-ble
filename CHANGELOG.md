@@ -5,8 +5,11 @@
 - Sleep state: the strap keeps a state of its own (`wake`, `still`, `sleep`, `up`) and writes it into every stored record. A night's recording of a WHOOP 5.0 shows it changing, and the strap's diagnostic text names the four states. The sensor that shows it is now called Sleep state and is enabled by default. If you added a strap with 0.1.x, enable it on the device page.
 - Blood oxygen: a new sensor. While its sleep state is `sleep`, the strap measures for half a minute every twenty minutes and writes the reading into its stored records. Ten of the night's eleven measurements gave a reading, between 94 and 98 %. A reading the strap has not repeated within 25 minutes reads unknown. The readings have not been compared with another device.
 - Both come from the stored records, so they need standalone mode with the stored records read by Home Assistant. They are tested by replaying records of that night.
+- An estimate of sleep, made in Home Assistant from the stored records: a Sleep stage sensor (awake, light, deep, REM) while a sleep is going on, and for the last sleep its start, end, duration, minutes of each stage, resting heart rate, heart rate variability, respiratory rate, blood oxygen and skin temperature. The strap sends none of these; they are worked out from its heart rate, beat intervals, movement and sleep state. The last sleep is kept across restarts and removed with the strap.
+- The estimate was checked against the WHOOP app on one night of one wearer: start and end of sleep within three minutes, the minutes of each stage within eight, resting heart rate 55 against 54 bpm, heart rate variability 45 against 49 ms, respiratory rate 15.8 against 16.1 a minute, and the four stages agreeing half minute by half minute 71 % of the time. That night's 27,989 records and the app's timeline are in the repository and replayed in the tests. `docs/sleep-estimate.md` has the method, the comparison and its limits.
+- The diagnostics download says whether a last sleep is kept, not its figures.
 - The second kind of stored record turned out to be forty seconds of the strap's pulse waveform, every twenty minutes. It is documented and not used.
-- README and protocol notes: what the strap recorded through a night, and how a night's heart rate variability, resting heart rate and respiratory rate computed from its records compare with the WHOOP app's figures (47 ms, 55 bpm and 16.2 a minute against 49, 54 and 16.1, on one night).
+- README and protocol notes: what the strap recorded through a night.
 
 ## 0.1.3, 2026-12-23
 

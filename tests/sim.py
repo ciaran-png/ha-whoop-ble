@@ -155,6 +155,7 @@ def record_content(
     movement: float = 0.05,
     intervals: tuple[int, ...] = (),
     oxygen: int = 0,
+    gravity: tuple[float, float, float] = (0.0, 0.0, 1.0),
 ) -> bytes:
     """Return the content of a stored generation 5 record."""
     content = bytearray(112)
@@ -165,7 +166,7 @@ def record_content(
     content[15] = len(intervals)
     for position, interval in enumerate(intervals[:4]):
         struct.pack_into("<H", content, 16 + 2 * position, interval)
-    struct.pack_into("<ffff", content, 33, movement, 0.0, 0.0, 1.0)
+    struct.pack_into("<ffff", content, 33, movement, *gravity)
     struct.pack_into("<H", content, 49, steps)
     content[55] = activity
     struct.pack_into("<H", content, 65, skin_raw)

@@ -57,6 +57,7 @@ from custom_components.whoop_ble.protocol.const import (
     UUID_POWERPACK_SERVICE,
     UUID_SERIAL_NUMBER,
 )
+from custom_components.whoop_ble.sleep import SleepSummary
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
@@ -385,6 +386,8 @@ async def test_broadcast_strap(
             "rest_state": None,
             "blood_oxygen": None,
             "blood_oxygen_at": None,
+            "sleep_stage": None,
+            "last_sleep": False,
             "last_record": None,
             "last_sync": None,
             "counters": {"sessions": 1, "heart_rate_samples": 3},
@@ -549,6 +552,8 @@ async def test_standalone_strap(
             "rest_state": "wake",
             "blood_oxygen": None,
             "blood_oxygen_at": None,
+            "sleep_stage": None,
+            "last_sleep": False,
             "last_record": "2026-12-23T22:30:00+00:00",
             "counters": {
                 "sessions": 1,
@@ -658,6 +663,8 @@ async def test_powerpack(
             "rest_state": None,
             "blood_oxygen": None,
             "blood_oxygen_at": None,
+            "sleep_stage": None,
+            "last_sleep": False,
             "last_record": None,
             "counters": {"sessions": 1},
         },
@@ -1272,6 +1279,43 @@ def identifying_packets() -> dict[str, tuple[bytes, tuple[bytes, ...]]]:
             ),
         ),
     }
+
+
+async def test_a_last_sleep_is_reported_as_being_there_without_its_figures(
+    hass: HomeAssistant, network: SimNetwork, hass_client: ClientSessionGenerator
+) -> None:
+    network.add(SimStrap(STRAP_ADDRESS))
+    inject_service_info(hass, STRAP_SERVICE_INFO)
+    entry = strap_entry(
+        mode=Mode.STANDALONE, stored_records=StoredRecords.READ_AND_CLEAR
+    )
+    await setup_entry(hass, entry)
+    coordinator = entry.runtime_data
+    await wait_for(lambda: coordinator.state.connected)
+    before = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert before["device"]["state"]["last_sleep"] is False
+
+    coordinator.state.sleep_stage = "deep"
+    coordinator.state.last_sleep = SleepSummary(
+        start=1798103250,
+        end=1798127820,
+        complete=True,
+        minutes={"awake": 85.0, "light": 183.0, "deep": 54.0, "rem": 87.5},
+        missing_minutes=0.0,
+        resting_heart_rate=55.03,
+        hrv_rmssd_ms=44.79,
+        respiratory_rate=15.82,
+        blood_oxygen=95.03,
+        skin_temperature=34.87,
+    )
+    after = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert after["device"]["state"]["last_sleep"] is True
+    assert after["device"]["state"]["sleep_stage"] == "deep"
+    text = json.dumps(after)
+    for figure in ("1798103250", "1798127820", "183.0", "87.5", "55.03", "44.79"):
+        assert figure not in text
+    for figure in ("15.82", "95.03", "34.87"):
+        assert figure not in text
 
 
 async def test_standalone_strap_tells_nothing_that_identifies_it(

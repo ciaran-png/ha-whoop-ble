@@ -115,6 +115,26 @@ ACTIVITY = "sensor.whoop_0001_activity"
 MOVEMENT = "sensor.whoop_0001_movement"
 REST_STATE = "sensor.whoop_0001_sleep_state"
 BLOOD_OXYGEN = "sensor.whoop_0001_blood_oxygen"
+# What is estimated here from the stored records: the stage, and the last
+# sleep that ended.
+SLEEP_ESTIMATES = tuple(
+    f"sensor.whoop_0001_{name}"
+    for name in (
+        "sleep_stage",
+        "last_sleep_start",
+        "last_sleep_end",
+        "last_sleep_duration",
+        "last_sleep_awake",
+        "last_sleep_light",
+        "last_sleep_deep",
+        "last_sleep_rem",
+        "resting_heart_rate",
+        "sleep_heart_rate_variability",
+        "respiratory_rate",
+        "sleep_blood_oxygen",
+        "sleep_skin_temperature",
+    )
+)
 LAST_SYNC = "sensor.whoop_0001_last_sync"
 SIGNAL_STRENGTH = "sensor.whoop_0001_signal_strength"
 POWERPACK_BATTERY = "sensor.whoop_powerpack_0001_battery"
@@ -948,6 +968,8 @@ async def test_app_session_transcript(hass: HomeAssistant, network: SimNetwork) 
         ACTIVITY: "still",
         REST_STATE: "wake",
         BLOOD_OXYGEN: STATE_UNKNOWN,
+        # An evening on the wrist: no sleep to estimate anything from.
+        **dict.fromkeys(SLEEP_ESTIMATES, STATE_UNKNOWN),
         LAST_SYNC: coordinator.state.last_sync.isoformat(timespec="seconds"),
     }
     assert registered(hass, entry) == {
@@ -968,6 +990,7 @@ async def test_app_session_transcript(hass: HomeAssistant, network: SimNetwork) 
         MOVEMENT: False,
         REST_STATE: True,
         BLOOD_OXYGEN: True,
+        **dict.fromkeys(SLEEP_ESTIMATES, True),
         LAST_SYNC: True,
         SIGNAL_STRENGTH: False,
     }

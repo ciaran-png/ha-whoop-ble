@@ -134,6 +134,9 @@
       "movement": {
         "name": "Movement"
       },
+      "respiratory_rate": {
+        "name": "Respiratory rate"
+      },
       "rest_state": {
         "name": "Sleep state",
         "state": {
@@ -143,11 +146,53 @@
           "wake": "Awake"
         }
       },
+      "resting_heart_rate": {
+        "name": "Resting heart rate"
+      },
       "rr_interval": {
         "name": "R-R interval"
       },
       "skin_temperature": {
         "name": "Skin temperature"
+      },
+      "sleep_awake": {
+        "name": "Last sleep awake"
+      },
+      "sleep_blood_oxygen": {
+        "name": "Sleep blood oxygen"
+      },
+      "sleep_deep": {
+        "name": "Last sleep deep"
+      },
+      "sleep_duration": {
+        "name": "Last sleep duration"
+      },
+      "sleep_end": {
+        "name": "Last sleep end"
+      },
+      "sleep_hrv": {
+        "name": "Sleep heart rate variability"
+      },
+      "sleep_light": {
+        "name": "Last sleep light"
+      },
+      "sleep_rem": {
+        "name": "Last sleep REM"
+      },
+      "sleep_skin_temperature": {
+        "name": "Sleep skin temperature"
+      },
+      "sleep_stage": {
+        "name": "Sleep stage",
+        "state": {
+          "awake": "Awake",
+          "light": "Light",
+          "deep": "Deep",
+          "rem": "REM"
+        }
+      },
+      "sleep_start": {
+        "name": "Last sleep start"
       },
       "steps": {
         "name": "Steps"

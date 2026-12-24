@@ -72,6 +72,14 @@ FIXTURE_FIELDS = {
         "esp32_proxy_advertisements",
     },
     "whoop5_evening_actions.json": {"description", "captured_date", "frames"},
+    "whoop5_night.json": {
+        "description",
+        "captured_date",
+        "first_second",
+        "columns",
+        "records",
+        "app",
+    },
     "whoop5_night_records.json": {"description", "captured_date", "frames"},
     "whoop5_first_session.json": {
         "description",
@@ -427,6 +435,7 @@ def test_fixtures_are_the_sanitized_captures() -> None:
         "whoop5_evening_actions.json",
         "whoop5_first_session.json",
         "whoop5_heart_rate_intervals.json",
+        "whoop5_night.json",
         "whoop5_night_records.json",
         "whoop5_powerpack_gatt.json",
     ]
@@ -447,7 +456,7 @@ def test_fixture_fields(name: str) -> None:
     fixture = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     assert set(fixture) == FIXTURE_FIELDS[name]
     # The night's records were written after midnight.
-    night = name == "whoop5_night_records.json"
+    night = name in {"whoop5_night.json", "whoop5_night_records.json"}
     assert fixture["captured_date"] == ("2026-12-24" if night else "2026-12-23")
     # No name of a source file, no path, no count of what was left out.
     assert not {"source", "file", "path", "left_out"} & set(fixture)
@@ -805,8 +814,8 @@ def test_audit_script_passes_on_the_fixtures_as_they_are(tmp_path: Path) -> None
         _copy_of_fixture(tmp_path, name)
     result = _run(script)
     assert result.returncode == 0, result.stderr
-    # The ten fixtures and the script itself.
-    assert "AUDIT PASSED: 11 files" in result.stdout
+    # The eleven fixtures and the script itself.
+    assert "AUDIT PASSED: 12 files" in result.stdout
 
 
 @pytest.mark.parametrize(

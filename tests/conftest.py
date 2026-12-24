@@ -52,6 +52,11 @@ def fail_on_usage_report(caplog: pytest.LogCaptureFixture) -> Generator[None]:
     assert not reports
 
 
+@pytest.fixture(autouse=True)
+def auto_mock_storage(hass_storage: dict[str, object]) -> None:
+    """Keep what Home Assistant stores in memory, not in a folder of the tests."""
+
+
 @pytest.fixture
 def network() -> Generator[SimNetwork]:
     """Replace the Bluetooth connection with simulated devices.

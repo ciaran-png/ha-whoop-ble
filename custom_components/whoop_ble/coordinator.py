@@ -4,7 +4,7 @@ import asyncio
 from collections import deque
 from collections.abc import Callable, Iterable
 from contextlib import suppress
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import datetime as dt
 import logging
 import time
@@ -26,6 +26,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -104,6 +105,7 @@ from .protocol.const import (
     UUID_MODEL_NUMBER,
     UUID_SERIAL_NUMBER,
 )
+from .sleep import SleepSummary, SleepTracker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -122,6 +124,15 @@ MAX_UNANSWERED_COMMANDS = 3
 # A stored event stamped further ahead of the clock than this many seconds
 # was stored while the strap's clock was wrong.
 MAX_CLOCK_AHEAD = 120
+# Where the last sleep that ended is kept, per strap.
+SLEEP_STORE_VERSION = 1
+
+
+def sleep_store_key(entry_id: str) -> str:
+    """Return the name of the file that keeps a strap's last sleep."""
+    return f"{DOMAIN}.sleep.{entry_id}"
+
+
 # Events kept from one batch. The strap stores far fewer in the time between
 # two transfers; a first transfer after months can hold thousands, all old.
 MAX_BATCH_EVENTS = 2000
@@ -171,6 +182,8 @@ class _Batch:
     newest: HistoryRecord | None = None
     # The newest record that carries a blood oxygen reading.
     newest_oxygen: HistoryRecord | None = None
+    # Every record of the batch, for the estimate of sleep.
+    kept: list[HistoryRecord] = field(default_factory=list)
     records: int = 0
     events: list[StrapEvent] = field(default_factory=list)
     # Frames received between the markers. Live heart rate samples arrive
@@ -225,6 +238,15 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         # the last packet of each kind it sent.
         self.packets = PacketLog()
         self.services: list[dict[str, Any]] | None = None
+
+        # An estimate of sleep, made from the stored records where they are
+        # read. The last sleep that ended is kept across restarts.
+        self.sleep: SleepTracker | None = (
+            SleepTracker() if self.reads_stored_records else None
+        )
+        self._sleep_store: Store[dict[str, Any]] = Store(
+            hass, SLEEP_STORE_VERSION, sleep_store_key(entry.entry_id)
+        )
 
         self._hrv = RollingRmssd()
         self._task: asyncio.Task[None] | None = None
@@ -344,8 +366,12 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         ``secrets`` are values to hide in raw packets on top of this device's
         own: a strap names the PowerPack it is attached to.
         """
+        state = asdict(self.state)
+        # A night's figures say more about the wearer than a report of a
+        # problem needs: only whether there are any.
+        state["last_sleep"] = self.state.last_sleep is not None
         return {
-            "state": asdict(self.state),
+            "state": state,
             "mode": self.mode,
             "stored_records": self.stored_records,
             "live_heart_rate": self.live_heart_rate,
@@ -357,6 +383,13 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         }
 
     # --- Life cycle ------------------------------------------------------
+
+    async def async_load(self) -> None:
+        """Bring back the last sleep that was kept."""
+        if self.sleep is not None:
+            self.state.last_sleep = SleepSummary.from_dict(
+                await self._sleep_store.async_load()
+            )
 
     @callback
     def async_start(self) -> None:
@@ -1112,6 +1145,8 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             newest is None or record.timestamp >= newest.timestamp
         ):
             self._newest_record = record
+        if self.sleep is not None:
+            self.sleep.add_many(sorted(batch.kept, key=lambda item: item.timestamp))
         oxygen = batch.newest_oxygen
         known = self._newest_oxygen
         if oxygen is not None and (
@@ -1159,6 +1194,16 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         ):
             # The strap has gone a measurement or more without repeating it.
             state.blood_oxygen = None
+        if self.sleep is not None:
+            state.sleep_stage = self.sleep.current_stage
+            night = self.sleep.last_sleep
+            if night is not None:
+                # Its epochs stay with the tracker.
+                night = replace(night, stages=())
+                known = state.last_sleep
+                if night != known and (known is None or night.end >= known.end):
+                    state.last_sleep = night
+                    self._sleep_store.async_delay_save(night.as_dict, 1.0)
         self._async_notify()
 
     # --- What the strap sends -------------------------------------------
@@ -1221,6 +1266,8 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 return
             if newest is None or record.timestamp >= newest.timestamp:
                 self._batch.newest = record
+            if self.sleep is not None:
+                self._batch.kept.append(record)
             oxygen = self._batch.newest_oxygen
             if record.blood_oxygen is not None and (
                 oxygen is None or record.timestamp >= oxygen.timestamp

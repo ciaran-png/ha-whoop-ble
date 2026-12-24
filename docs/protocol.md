@@ -362,11 +362,11 @@ rename it, reset sensors, or transfer firmware or certificates.
 
 - Blood oxygen against another device, and what its status codes mean.
 - The bytes of a version 18 record listed as not decoded.
-- Whether a night's heart rate variability, resting heart rate, respiratory
-  rate and sleep stages, which the WHOOP app shows and the strap does not
-  send, can be worked out from the records. On one night the first three
-  came out at 47 ms, 55 bpm and 16.2 a minute against the app's 49, 54 and
-  16.1.
+- How well a night's sleep stages, heart rate variability, resting heart
+  rate and respiratory rate, which the WHOOP app shows and the strap does not
+  send, can be worked out from the records. The integration estimates them;
+  [sleep-estimate.md](sleep-estimate.md) has the one night it was checked
+  against.
 - Whether a strap that has been paired with a phone asks a second host for an
   encrypted link before it accepts commands.
 - Everything about generation 4 and the WHOOP MG.

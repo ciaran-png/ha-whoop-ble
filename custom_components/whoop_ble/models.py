@@ -6,6 +6,7 @@ import datetime as dt
 from typing import Any
 
 from .protocol import DeviceKind, Generation, carries_identity, packet_kind, redact
+from .sleep import SleepSummary
 
 # How many kinds of packet the log of one device keeps apart.
 MAX_PACKET_KINDS = 64
@@ -106,6 +107,10 @@ class WhoopState:
     rest_state: str | None = None
     blood_oxygen: int | None = None
     blood_oxygen_at: dt.datetime | None = None
+    # Estimated here from the stored records: the stage the wearer is in, a
+    # few minutes back, and the last sleep that has ended.
+    sleep_stage: str | None = None
+    last_sleep: SleepSummary | None = None
     last_record: dt.datetime | None = None
     last_sync: dt.datetime | None = None
 

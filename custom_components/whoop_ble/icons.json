@@ -41,6 +41,9 @@
       "movement": {
         "default": "mdi:axis-arrow"
       },
+      "respiratory_rate": {
+        "default": "mdi:lungs"
+      },
       "rest_state": {
         "default": "mdi:bed",
         "state": {
@@ -49,8 +52,44 @@
           "wake": "mdi:eye"
         }
       },
+      "resting_heart_rate": {
+        "default": "mdi:heart"
+      },
       "rr_interval": {
         "default": "mdi:pulse"
+      },
+      "sleep_awake": {
+        "default": "mdi:eye"
+      },
+      "sleep_blood_oxygen": {
+        "default": "mdi:water-percent"
+      },
+      "sleep_deep": {
+        "default": "mdi:sleep"
+      },
+      "sleep_duration": {
+        "default": "mdi:sleep"
+      },
+      "sleep_end": {
+        "default": "mdi:weather-sunset-up"
+      },
+      "sleep_hrv": {
+        "default": "mdi:heart-flash"
+      },
+      "sleep_light": {
+        "default": "mdi:sleep"
+      },
+      "sleep_rem": {
+        "default": "mdi:sleep"
+      },
+      "sleep_stage": {
+        "default": "mdi:sleep",
+        "state": {
+          "awake": "mdi:eye"
+        }
+      },
+      "sleep_start": {
+        "default": "mdi:bed-clock"
       },
       "steps": {
         "default": "mdi:shoe-print"

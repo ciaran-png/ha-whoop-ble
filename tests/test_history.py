@@ -66,7 +66,7 @@ from custom_components.whoop_ble.protocol.const import (
     UUID_GEN5_EVENTS,
 )
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -81,7 +81,8 @@ from .common import (
     strap_entry,
     wait_for,
 )
-from .helpers import MockConfigEntry, async_capture_events
+from .helpers import MockConfigEntry, async_capture_events, async_fire_time_changed
+from .nights import SHORT_NIGHT, contents, deep, light, lying_still, night
 from .sim import (
     Batch,
     EventId,
@@ -1250,9 +1251,9 @@ async def test_the_records_of_a_night_are_shown_transfer_by_transfer(
         return state.last_sync
 
     synced = None
-    for number, contents in enumerate(slices):
+    for number, records in enumerate(slices):
         if number:
-            strap.batches = [Batch(token(100 + number), contents)]
+            strap.batches = [Batch(token(100 + number), records)]
             clock.advance(HISTORY_INTERVAL + 1)
         synced = await next_sync(synced)
         shown.append(
@@ -1284,6 +1285,199 @@ async def test_the_records_of_a_night_are_shown_transfer_by_transfer(
     assert state.counters["history_records"] == 207
     assert state.counters["history_batches"] == 8
     assert strap.acknowledged == [token(100 + number) for number in range(8)]
+
+
+# --- The estimate of sleep ---------------------------------------------------
+
+SLEEP_STORE = "whoop_ble.sleep."
+LAST_SLEEP_SENSORS = (
+    "sleep_start",
+    "sleep_end",
+    "sleep_duration",
+    "sleep_awake",
+    "sleep_light",
+    "sleep_deep",
+    "sleep_rem",
+    "resting_heart_rate",
+    "sleep_hrv",
+    "respiratory_rate",
+    "sleep_blood_oxygen",
+    "sleep_skin_temperature",
+)
+
+
+def in_batches(records: list[bytes], size: int = 300) -> list[Batch]:
+    """Return records as the batches of one transfer, five minutes to a batch."""
+    return [
+        Batch(token(500 + number), records[first : first + size])
+        for number, first in enumerate(range(0, len(records), size))
+    ]
+
+
+def short_night_ending(now: int) -> tuple[int, list[Batch]]:
+    """Return a made-up sleep of an hour and a half that ended 25 minutes ago."""
+    first = now - 131 * 60
+    first -= first % 600
+    return first, in_batches(contents(night(first, SHORT_NIGHT)))
+
+
+async def test_a_night_of_records_gives_the_last_sleep(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+) -> None:
+    now = int(time.time())
+    first, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = list(batches)
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+
+    # Lying down for a quarter of an hour, then asleep for an hour and a half:
+    # half an hour each of light, deep and light sleep.
+    assert state_of(hass, "sensor", "sleep_start") == moment(first + 13 * 60).isoformat(
+        timespec="seconds"
+    )
+    assert state_of(hass, "sensor", "sleep_end") == moment(first + 105 * 60).isoformat(
+        timespec="seconds"
+    )
+    assert state_of(hass, "sensor", "sleep_duration") == "92"
+    assert state_of(hass, "sensor", "sleep_light") == "63"
+    assert state_of(hass, "sensor", "sleep_deep") == "29"
+    assert state_of(hass, "sensor", "sleep_rem") == "0"
+    assert state_of(hass, "sensor", "sleep_awake") == "0"
+    assert float(state_of(hass, "sensor", "resting_heart_rate")) == 58.0
+    assert float(state_of(hass, "sensor", "sleep_hrv")) == pytest.approx(66.6, abs=0.5)
+    assert float(state_of(hass, "sensor", "respiratory_rate")) == pytest.approx(
+        15.0, abs=0.1
+    )
+    assert float(state_of(hass, "sensor", "sleep_blood_oxygen")) == pytest.approx(
+        95.8, abs=0.1
+    )
+    assert float(state_of(hass, "sensor", "sleep_skin_temperature")) == pytest.approx(
+        34.5, abs=0.05
+    )
+    # The wearer has been up for 25 minutes: no stage.
+    assert state_of(hass, "sensor", "sleep_stage") == "unknown"
+    assert state_of(hass, "sensor", "rest_state") == "wake"
+    assert strap.acknowledged == [batch.token for batch in batches]
+    assert coordinator.state.counters["history_records"] == 7800
+
+    # It is kept, without its epochs, a second later.
+    key = SLEEP_STORE + entry.entry_id
+    assert key not in hass_storage
+    async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(seconds=2))
+    await hass.async_block_till_done()
+    kept = hass_storage[key]["data"]
+    assert kept == coordinator.state.last_sleep.as_dict()
+    assert kept["start"] == first + 13 * 60
+    assert kept["end"] == first + 105 * 60
+    assert kept["minutes"] == {"awake": 0.0, "light": 63.0, "deep": 29.0, "rem": 0.0}
+    assert "stages" not in kept
+    assert coordinator.state.last_sleep.stages == ()
+
+
+async def test_the_last_sleep_is_there_after_a_restart_and_with_the_strap_away(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+) -> None:
+    now = int(time.time())
+    _, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = list(batches)
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+    async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(seconds=2))
+    await hass.async_block_till_done()
+    shown = {key: state_of(hass, "sensor", key) for key in LAST_SLEEP_SENSORS}
+    assert STATE_UNKNOWN not in shown.values()
+
+    # The entry is loaded anew, as after a restart, and the strap is out of
+    # reach.
+    attempts = network.attempts
+    strap.refuse_connections = True
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await wait_for(lambda: network.attempts >= attempts + 2)
+    again = entry.runtime_data
+    assert again is not coordinator
+    assert not again.state.connected
+    assert again.state.last_sleep == coordinator.state.last_sleep
+    assert {key: state_of(hass, "sensor", key) for key in LAST_SLEEP_SENSORS} == shown
+    # What needs the strap does not have a value.
+    assert state_of(hass, "sensor", "sleep_stage") == STATE_UNAVAILABLE
+    assert state_of(hass, "sensor", "skin_temperature") == STATE_UNAVAILABLE
+
+
+async def test_removing_the_strap_forgets_its_last_sleep(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+) -> None:
+    now = int(time.time())
+    _, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = list(batches)
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+    async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(seconds=2))
+    await hass.async_block_till_done()
+    key = SLEEP_STORE + entry.entry_id
+    assert key in hass_storage
+
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert key not in hass_storage
+
+
+async def test_the_stage_of_a_sleep_that_is_going_on_is_shown(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    now = int(time.time())
+    first = now - 76 * 60
+    first -= first % 600
+    # Asleep since an hour ago and in deep sleep for the last half hour.
+    records = night(first, [lying_still(15), light(30), deep(30)])
+    records = [record for record in records if record.timestamp < now - 5]
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = in_batches(contents(records))
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+
+    assert state_of(hass, "sensor", "sleep_stage") == "deep"
+    assert state_of(hass, "sensor", "rest_state") == "sleep"
+    # The sleep has not ended: nothing of it is shown as the last one.
+    assert coordinator.state.last_sleep is None
+    assert {state_of(hass, "sensor", key) for key in LAST_SLEEP_SENSORS} == {
+        STATE_UNKNOWN
+    }
+
+
+async def test_a_few_minutes_of_records_are_no_sleep(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(
+            TOKEN_A,
+            [record_content(now - 60 + second, rest_state=2) for second in range(50)],
+        )
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert state_of(hass, "sensor", "rest_state") == "sleep"
+    assert state_of(hass, "sensor", "sleep_stage") == "unknown"
+    assert coordinator.state.last_sleep is None
+    assert coordinator.sleep is not None
+    assert len(coordinator.sleep._epochs) == 2 or len(coordinator.sleep._epochs) == 3
 
 
 @pytest.mark.usefixtures("impatient_transfers")

@@ -92,7 +92,8 @@ HA_COMPONENTS = Path(homeassistant.__file__).parent / "components"
 README_FILE = REPO / "README.md"
 CHANGELOG_FILE = REPO / "CHANGELOG.md"
 PROTOCOL_NOTES_FILE = REPO / "docs" / "protocol.md"
-DOCUMENTS = [README_FILE, CHANGELOG_FILE, PROTOCOL_NOTES_FILE]
+SLEEP_ESTIMATE_FILE = REPO / "docs" / "sleep-estimate.md"
+DOCUMENTS = [README_FILE, CHANGELOG_FILE, PROTOCOL_NOTES_FILE, SLEEP_ESTIMATE_FILE]
 README = README_FILE.read_text(encoding="utf-8")
 
 
@@ -848,6 +849,7 @@ def test_enum_sensors() -> None:
     assert {description.key: description.options for description in ENUM_SENSORS} == {
         "activity": ["still", "walk", "run"],
         "rest_state": ["wake", "still", "sleep", "up"],
+        "sleep_stage": ["awake", "light", "deep", "rem"],
     }
 
 
@@ -1524,7 +1526,7 @@ def test_gitignore_keeps_the_fixtures() -> None:
 
 
 def test_fixture_files() -> None:
-    """Ten sanitized recordings, each of them JSON that a test reads."""
+    """Eleven sanitized recordings, each of them JSON that a test reads."""
     names = sorted(path.name for path in FIXTURES.iterdir())
     assert names == [
         "whoop5_app_session.json",
@@ -1535,6 +1537,7 @@ def test_fixture_files() -> None:
         "whoop5_evening_actions.json",
         "whoop5_first_session.json",
         "whoop5_heart_rate_intervals.json",
+        "whoop5_night.json",
         "whoop5_night_records.json",
         "whoop5_powerpack_gatt.json",
     ]
@@ -1725,14 +1728,15 @@ def test_readme_entity_table_row(
 
 
 def test_readme_entity_tables_list_what_each_setup_has() -> None:
-    """Four tables: what every strap has, what standalone mode adds, what
-    reading the stored records adds, and what a PowerPack has."""
+    """Five tables: what every strap has, what standalone mode adds, what
+    reading the stored records adds, what is estimated from them, and what a
+    PowerPack has."""
     tables = [
         {(README_PLATFORMS[row[1].partition(", ")[0]], row[0]) for row in table[1:]}
         for table in _tables(README)
         if table[0] == ["Entity", "Type", "Notes"]
     ]
-    assert len(tables) == 4
+    assert len(tables) == 5
 
     def entities(kind: DeviceKind, standalone: bool, stored_records: bool) -> set:
         coordinator = SimpleNamespace(
@@ -1756,13 +1760,20 @@ def test_readme_entity_tables_list_what_each_setup_has() -> None:
     broadcast = entities(DeviceKind.STRAP, False, False)
     standalone = entities(DeviceKind.STRAP, True, False)
     reading = entities(DeviceKind.STRAP, True, True)
+    # What the estimate of sleep gives: the stage, and the last sleep.
+    estimated = {
+        ("sensor", _entity_name("sensor", description))
+        for description in DESCRIPTIONS["sensor"].values()
+        if description.key == "sleep_stage" or description.always_available
+    }
     assert tables == [
         broadcast,
         standalone - broadcast,
-        reading - standalone,
+        reading - standalone - estimated,
+        estimated,
         entities(DeviceKind.POWERPACK, False, False),
     ]
-    assert [len(table) for table in tables] == [6, 6, 7, 3]
+    assert [len(table) for table in tables] == [6, 6, 7, 13, 3]
 
 
 def test_repository_address_that_leads_nowhere() -> None:
