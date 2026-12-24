@@ -20,11 +20,12 @@ Assistant itself needs no cloud connection, login or API key.
 </p>
 
 > [!IMPORTANT]
-> **Where this stands.** Broadcast mode has been run on a real WHOOP 5.0
-> through an ESPHome Bluetooth proxy, next to the WHOOP app. Standalone mode
-> is built from sessions recorded on that strap and reproduces them in its
-> tests, but it has not yet been run against a strap from Home Assistant.
-> Treat standalone mode as experimental, and read
+> **Where this stands.** Broadcast mode has been run from Home Assistant on a
+> real WHOOP 5.0 through an ESPHome Bluetooth proxy, next to the WHOOP app.
+> Standalone mode is built from sessions recorded between that strap and the
+> WHOOP app, and its tests replay them. The one step still open is Home
+> Assistant itself holding a standalone session with a real strap. Until
+> then, treat standalone mode as experimental, and read
 > [How well is it tested?](#how-well-is-it-tested) before relying on anything.
 
 ## Contents
