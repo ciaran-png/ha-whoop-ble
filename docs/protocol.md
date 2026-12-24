@@ -30,6 +30,27 @@ All integers are little-endian.
 Seen: the generation 5 strap, the PowerPack, and the standard services on
 both.
 
+## Pairing
+
+Seen on a WHOOP 5.0, firmware `50.44.1.0`, through an ESPHome Bluetooth proxy.
+
+- A strap that has never been paired serves its own service to any
+  connection. The first recording was made that way.
+- Once it has been paired with a phone, subscribing to its own
+  characteristics over a link that is not encrypted fails with
+  "insufficient authentication". The standard heart rate, battery and device
+  information services stay open.
+- It accepts a pairing request only in pairing mode, which its wearer starts
+  by tapping the top rapidly until the LED on its side pulses blue. Outside
+  it the request is refused. The strap stores event 18 when pairing mode
+  starts and event 23 when it has bonded.
+- Entering pairing mode drops the connections the strap has. A phone that is
+  paired reconnects within five seconds, and pairing mode then ends.
+- It keeps one pairing. After it paired with the proxy, the phone's next
+  connection failed to encrypt for lack of the key.
+- With the pairing in place the proxy reconnects and encrypts without
+  pairing mode.
+
 ## Advertisements
 
 | Device | What it advertises | Status |

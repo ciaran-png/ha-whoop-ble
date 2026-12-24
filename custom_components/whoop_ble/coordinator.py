@@ -131,9 +131,9 @@ MAX_EVENTS_KEPT = 64
 _STATE_EVENT_KINDS = ("charging", "powerpack", "worn")
 # A strap that refuses to pair is asked again soon at first, so that the
 # moment its wearer puts it in pairing mode is not missed, and seldom later.
-PAIRING_RETRY_SOON = 30.0
+PAIRING_RETRY_SOON = 10.0
 PAIRING_RETRY_LATER = 300.0
-PAIRING_SOON_ATTEMPTS = 20
+PAIRING_SOON_ATTEMPTS = 60
 # Seconds before a strap without the heart rate service is tried again.
 BROADCAST_OFF_RETRY = 300.0
 # Seconds before a PowerPack that could not be read is tried again, at first.

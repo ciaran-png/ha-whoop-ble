@@ -49,10 +49,10 @@ You choose a mode when you add a strap, and can change it later under
 | --- | --- | --- |
 | **For** | A strap you use with the WHOOP app | A strap the WHOOP app no longer connects to |
 | **How** | Home Assistant connects next to the app and reads the standard Bluetooth heart rate and battery services | Home Assistant talks to the strap in place of the app |
-| **You need** | *Heart Rate Broadcast* turned on for the strap in the WHOOP app | Nothing but the strap |
+| **You need** | *Heart Rate Broadcast* turned on for the strap in the WHOOP app | The strap paired with Home Assistant, see [Pairing](#choosing-the-mode) |
 | **You get** | Heart rate once a second, heart rate variability, battery, and whether the strap is connected | The same, plus on-wrist, charging, PowerPack attached, battery voltage, a double tap event, a wrist buzz, and optionally skin temperature, steps and activity |
 | **Sent to the strap** | No commands | A short list of commands, see [What is sent to the strap](#what-is-sent-to-the-strap) |
-| **WHOOP app** | Keeps its connection: the strap serves the app and Home Assistant at once | Do not use it with the same strap at the same time |
+| **WHOOP app** | Keeps its connection: the strap serves the app and Home Assistant at once | Loses its connection: a strap keeps one pairing at a time, and pairing with Home Assistant ends the one with the phone |
 
 The Wireless PowerPack is its own Bluetooth device. Home Assistant finds it
 separately and reads its battery level every half hour while it is in range.
@@ -84,6 +84,12 @@ machine has not been tried.
 | A strap that restarts | When the strap restarted after its firmware update, Home Assistant reconnected by itself after 16 seconds |
 | Against a second wearable | With an Amazfit Helio Strap on the other wrist for four minutes, the two heart rates followed each other (correlation 0.76); the WHOOP read 4 bpm higher on average |
 | PowerPack | Home Assistant read battery level, model, hardware and firmware revision through the same proxy |
+| Standalone mode: pairing | With the strap in pairing mode and the phone's Bluetooth off, Home Assistant paired with the strap through the proxy. After a restart it reconnected with that pairing, with no pairing mode |
+| Standalone mode: commands | Firmware `50.44.1.0`. All 13 commands of two sessions were accepted: opening the session, setting the clock, on-wrist state, PowerPack information, events, live heart rate and the buzz |
+| Standalone mode: values | Live heart rate once a second (176 readings in seven minutes) and heart rate variability from the strap's own stream; battery level and voltage; on wrist, on and off; three double taps; charging and PowerPack attached, on and off; the strap reported the buzz as fired |
+| One pairing at a time | Pairing with Home Assistant ended the strap's pairing with the phone: the phone's next connection failed for lack of the key, and the strap refused to pair with it outside pairing mode |
+| A strap paired with a phone | Before it was paired with Home Assistant, the strap refused its own service to the unpaired connection and refused to pair while not in pairing mode. With the phone's Bluetooth on, the phone reconnected within five seconds of pairing mode starting, and pairing mode ended before Home Assistant got through |
+| Diagnostics download | Taken from that standalone session: none of the identifiers of the strap, the PowerPack or the proxy is in it |
 
 **Recorded from hardware, replayed in the tests**
 
@@ -105,17 +111,12 @@ were connected.
 
 **Not checked on hardware yet**
 
-- **Home Assistant holding a standalone session with a real strap.** Every
-  exchange of that mode was recorded from the strap, double taps, charging,
-  on-wrist and PowerPack changes included (seven double taps, the strap
-  taken off and put on, the PowerPack attached and removed), and the tests
-  replay those recordings. The recordings were made with the WHOOP app on
-  the other end, though, not Home Assistant. Two attempts from
-  Home Assistant, with the strap paired with the WHOOP app, showed that
-  such a strap lets only a paired connection use its own service, and that
-  it refuses to pair while it is not in pairing mode; its pairing with the
-  phone was not affected. Pairing with a strap that is in pairing mode, and
-  whether its pairing with a phone survives that, has not been tried.
+- **Reading and clearing the stored records from Home Assistant.** The
+  standalone sessions above left the records on the strap. Reading and
+  acknowledging them is tested by replaying the recorded session between
+  the strap and the WHOOP app, in which the integration sends the same 40
+  acknowledgements the app sent.
+- **Standalone mode with the live heart rate switched off.**
 - **Rest state** (`wake`, `still`, `sleep`, `up`). The bits were 0 in every
   recorded record and the labels are unconfirmed; the sensor is disabled by
   default.
@@ -271,11 +272,23 @@ and whether to ask for a live heart rate.
 
 **Pairing.** A strap that has never been paired with a phone lets any
 connection use its own service. One that has been paired lets only a paired
-connection do so, and pairs only while it is in pairing mode: tap the top of
-the strap rapidly until the LED on its side pulses blue. Home Assistant asks
-the strap to pair when it has to, and raises a repair notice while the strap
-refuses. It asks again every half minute for the first ten minutes, then
-every five minutes.
+connection do so, so Home Assistant has to pair with it:
+
+1. Turn Bluetooth off on the phone the strap is paired with, or take the
+   phone out of range. A phone that is paired reconnects within seconds and
+   ends pairing mode before Home Assistant gets through.
+2. Tap the top of the strap rapidly until the LED on its side pulses blue.
+3. Home Assistant asks the strap to pair every ten seconds for the first ten
+   minutes, then every five minutes, and shows a repair notice until the
+   strap accepts. Reload the integration to start over.
+
+A strap keeps one pairing at a time. Pairing with Home Assistant ends its
+pairing with the phone: the WHOOP app cannot connect until the strap is
+paired with the phone again, which in turn ends the pairing with
+Home Assistant. Broadcast mode needs no pairing and works next to the app.
+
+The pairing is kept by the Bluetooth adapter or proxy that made it. After a
+restart Home Assistant reconnects through it without pairing mode.
 
 ## Entities
 
@@ -442,6 +455,8 @@ asks its Bluetooth stack to pair with the strap. This is untested.
   a counter that can start over. On two walks of 100 counted steps the strap
   counted 138 and 163, and called part of the second walk running.
 - **Stored records are cleared for good.** See [Setup](#choosing-the-mode).
+- **One pairing at a time.** Standalone mode takes the strap's pairing away
+  from the phone, and through one adapter or proxy only: the one that paired.
 - **Battery.** How much a permanent connection, or the live heart rate
   stream, costs the strap has not been measured.
 - **Anyone in range can see it too.** A strap advertises its name, which
@@ -482,9 +497,13 @@ the author's own hardware. It contains no code, firmware or keys from WHOOP.
   `active: true` and a free connection.
 - **"Has to be put in pairing mode" repair notice.** In standalone mode a
   strap that has been paired with a phone refused to pair with
-  Home Assistant. Tap the top of the strap rapidly until the LED on its side
-  pulses blue; Home Assistant asks again within half a minute. See
-  [Choosing the mode](#choosing-the-mode).
+  Home Assistant. Turn Bluetooth off on that phone, then tap the top of the
+  strap rapidly until the LED on its side pulses blue; Home Assistant asks
+  again within ten seconds. See [Choosing the mode](#choosing-the-mode).
+- **The WHOOP app no longer connects.** The strap is paired with
+  Home Assistant. Pair it with the phone again from the app, with the strap
+  in pairing mode; standalone mode then stops working until Home Assistant
+  pairs once more. Use broadcast mode to have both.
 - **Heart rate variability stays unknown.** It needs beat intervals, and the
   strap sends hardly any while the wrist moves. Keep still for a minute.
 - **Skin temperature, steps and activity are missing.** They exist only in
@@ -559,14 +578,12 @@ real device; the recordings in `tests/fixtures/` have theirs replaced.
 
 ## Where this stands
 
-Broadcast mode has been run from Home Assistant on a real WHOOP 5.0 through
-an ESPHome Bluetooth proxy, next to the WHOOP app. Standalone mode is built
-from sessions recorded between that strap and the WHOOP app, and its tests
-replay them. Home Assistant itself has not yet held such a session with a
-real strap: a strap that is paired with a phone has to be put in pairing
-mode first, and that step has not been tried. Standalone mode is
-experimental until it has. [How well is it tested?](#how-well-is-it-tested)
-has the details.
+Both modes have been run from Home Assistant on a real WHOOP 5.0 through an
+ESPHome Bluetooth proxy: broadcast mode next to the WHOOP app, and standalone
+mode with the strap paired with Home Assistant. Reading and clearing the
+stored records has been replayed from recordings and not yet run on the
+strap. WHOOP MG and WHOOP 4.0 are untested.
+[How well is it tested?](#how-well-is-it-tested) has the details.
 
 ## License and disclaimer
 

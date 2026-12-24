@@ -2045,7 +2045,7 @@ def test_texts_say_what_standalone_mode_means() -> None:
 
     assert STRINGS["selector"]["mode"]["options"] == {
         "broadcast": "Next to the WHOOP app (heart rate broadcast)",
-        "standalone": "In place of the WHOOP app (standalone, experimental)",
+        "standalone": "In place of the WHOOP app (standalone)",
     }
     # The mode is described where it is chosen: when a strap is added and
     # in its options.
@@ -2061,7 +2061,7 @@ def test_texts_say_what_standalone_mode_means() -> None:
     assert "In place of the WHOOP app: Home Assistant talks to the strap directly." in (
         described
     )
-    assert "This mode is experimental" in described
+    assert "keeps one pairing at a time" in described
     assert described.endswith(
         "Do not use the WHOOP app with the same strap at the same time."
     )

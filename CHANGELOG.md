@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3, 2026-12-23
+
+- Standalone mode has been run from Home Assistant on a WHOOP 5.0 (firmware `50.44.1.0`) through an ESPHome Bluetooth proxy: pairing, the session opening, live heart rate and heart rate variability, battery level and voltage, on wrist, double tap, charging, PowerPack attached and the buzz, and a reconnect after a restart. Reading and clearing the stored records has not been run on a strap yet.
+- A strap keeps one pairing at a time: pairing with Home Assistant ends its pairing with the phone, and the WHOOP app cannot connect until the strap is paired with the phone again. The setup text, the repair notice and the README say so.
+- To pair, the phone's Bluetooth has to be off or the phone out of range: a paired phone reconnects within seconds and ends pairing mode. The repair notice says so, and Home Assistant now asks the strap every ten seconds for the first ten minutes, then every five minutes.
+- Standalone mode is no longer labelled experimental.
+
 ## 0.1.2, 2026-12-23
 
 - Standalone mode: a strap that has been paired with a phone pairs only while it is in pairing mode, as seen on a WHOOP 5.0 that refused to pair with Home Assistant. A refusal now raises a repair notice that says how to put the strap in pairing mode (tap its top rapidly until the LED on its side pulses blue), and Home Assistant asks again every half minute for ten minutes, then every five minutes, where it used to ask every few seconds. Pairing with a strap in pairing mode has not been tried yet.

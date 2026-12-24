@@ -17,7 +17,7 @@
           "mode": "Mode"
         },
         "data_description": {
-          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental. A strap that has been paired with a phone must be put in pairing mode first: tap its top rapidly until the LED on its side pulses blue. Do not use the WHOOP app with the same strap at the same time."
+          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. A strap that has been paired with a phone has to pair with Home Assistant, and keeps one pairing at a time: that ends its pairing with the phone. To pair, turn Bluetooth off on the phone, then tap the top of the strap rapidly until the LED on its side pulses blue. Do not use the WHOOP app with the same strap at the same time."
         }
       },
       "standalone": {
@@ -52,7 +52,7 @@
           "mode": "Mode"
         },
         "data_description": {
-          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. This mode is experimental. A strap that has been paired with a phone must be put in pairing mode first: tap its top rapidly until the LED on its side pulses blue. Do not use the WHOOP app with the same strap at the same time."
+          "mode": "Next to the WHOOP app: Home Assistant reads heart rate and battery over a second connection and sends no commands to the strap. Turn on Heart Rate Broadcast in the WHOOP app first. In place of the WHOOP app: Home Assistant talks to the strap directly. A strap that has been paired with a phone has to pair with Home Assistant, and keeps one pairing at a time: that ends its pairing with the phone. To pair, turn Bluetooth off on the phone, then tap the top of the strap rapidly until the LED on its side pulses blue. Do not use the WHOOP app with the same strap at the same time."
         }
       },
       "standalone": {
@@ -71,7 +71,7 @@
     "mode": {
       "options": {
         "broadcast": "Next to the WHOOP app (heart rate broadcast)",
-        "standalone": "In place of the WHOOP app (standalone, experimental)"
+        "standalone": "In place of the WHOOP app (standalone)"
       }
     },
     "stored_records": {
@@ -158,7 +158,7 @@
     },
     "pairing_refused": {
       "title": "{name} has to be put in pairing mode",
-      "description": "{name} lets only a paired connection use its own service, and it refused to pair with Home Assistant. A strap pairs only while it is in pairing mode.\n\nTap the top of the strap rapidly until the LED on its side pulses blue. Home Assistant asks again every half minute for the first ten minutes, then every five minutes; reload the integration to start over.\n\nWhether a strap keeps its pairing with a phone when it pairs with Home Assistant has not been tried. Standalone mode is meant for a strap that is not used with the WHOOP app."
+      "description": "{name} lets only a paired connection use its own service, and it refused to pair with Home Assistant. A strap pairs only while it is in pairing mode, and keeps one pairing at a time.\n\nTurn Bluetooth off on the phone the strap is paired with, or take the phone out of range: it reconnects to the strap within seconds, which ends pairing mode. Then tap the top of the strap rapidly until the LED on its side pulses blue. Home Assistant asks again every ten seconds for the first ten minutes, then every five minutes; reload the integration to start over.\n\nPairing with Home Assistant ends the strap's pairing with the phone. The WHOOP app cannot connect to the strap until the strap is paired with the phone again, which in turn ends its pairing with Home Assistant."
     }
   },
   "exceptions": {

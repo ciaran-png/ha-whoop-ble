@@ -2130,9 +2130,9 @@ async def test_a_strap_that_refuses_to_pair_is_asked_again_and_reported(
     with patch.object(WhoopCoordinator, "_async_pause", _pause):
         await setup_entry(hass, entry)
         coordinator = entry.runtime_data
-        await wait_for(lambda: strap.pairing_refusals >= 23)
-        # Asked again every half minute twenty times, then every five minutes.
-        assert pauses[:23] == [30.0] * 20 + [300.0] * 3
+        await wait_for(lambda: strap.pairing_refusals >= 63)
+        # Asked again every ten seconds sixty times, then every five minutes.
+        assert pauses[:63] == [10.0] * 60 + [300.0] * 3
         assert not coordinator.state.connected
         assert strap.commands == []
         issue = issue_registry.async_get_issue(DOMAIN, issue_id)
