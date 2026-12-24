@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1, 2026-12-24
+
+- A strength workout, against the WHOOP app. A second wearer took the strap to a gym, and the app detected an activity by itself. Counting the strap's stored heart rate, second by second, over the activity gives the app's time in each of its six heart rate zones to the second, and its highest heart rate. The app's average is three beats below the mean of the same seconds. Its strain and calories are worked out by WHOOP and are not reproduced. The workout's 6,678 records and the app's figures are in the repository and the tests count the zones from them. Nothing in the integration's code changes.
+- Protocol notes: what the strap stores in motion (hardly any beat intervals, no class for lifting), the step count against the app's for a day, and a second count next to it that is not decoded.
+
 ## 0.3.0, 2026-12-24
 
 - After time away, the history is filled in. A strap stores a record a second wherever it is. In standalone mode with the stored records read by Home Assistant, the records of a time in which Home Assistant could not hear the strap are now written into the history of the entities, at the time they were measured: heart rate (the mean of every ten seconds), heart rate variability, skin temperature, steps, movement, blood oxygen, activity and sleep state. Until now only the newest record was used, and the time away stayed empty.

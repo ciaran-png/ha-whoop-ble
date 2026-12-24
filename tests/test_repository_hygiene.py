@@ -88,6 +88,14 @@ FIXTURE_FIELDS = {
         "frames",
     },
     "whoop5_heart_rate_intervals.json": {"description", "captured_date", "sections"},
+    "whoop5_workout.json": {
+        "description",
+        "captured_date",
+        "first_second",
+        "columns",
+        "records",
+        "app",
+    },
 }
 
 # The placeholders the sanitized captures use.
@@ -438,6 +446,7 @@ def test_fixtures_are_the_sanitized_captures() -> None:
         "whoop5_night.json",
         "whoop5_night_records.json",
         "whoop5_powerpack_gatt.json",
+        "whoop5_workout.json",
     ]
     assert sorted(path.name for path in FIXTURES.iterdir()) == FIXTURE_NAMES
     # The ones that hold frames.
@@ -455,9 +464,13 @@ def test_fixture_fields(name: str) -> None:
     """A fixture says what it is and when it was recorded, not where it was kept."""
     fixture = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     assert set(fixture) == FIXTURE_FIELDS[name]
-    # The night's records were written after midnight.
-    night = name in {"whoop5_night.json", "whoop5_night_records.json"}
-    assert fixture["captured_date"] == ("2026-12-24" if night else "2026-12-23")
+    # The night's records were written after midnight, the workout's at noon.
+    second_day = name in {
+        "whoop5_night.json",
+        "whoop5_night_records.json",
+        "whoop5_workout.json",
+    }
+    assert fixture["captured_date"] == ("2026-12-24" if second_day else "2026-12-23")
     # No name of a source file, no path, no count of what was left out.
     assert not {"source", "file", "path", "left_out"} & set(fixture)
     for frame in fixture.get("frames", []):
@@ -814,8 +827,8 @@ def test_audit_script_passes_on_the_fixtures_as_they_are(tmp_path: Path) -> None
         _copy_of_fixture(tmp_path, name)
     result = _run(script)
     assert result.returncode == 0, result.stderr
-    # The eleven fixtures and the script itself.
-    assert "AUDIT PASSED: 12 files" in result.stdout
+    # The twelve fixtures and the script itself.
+    assert "AUDIT PASSED: 13 files" in result.stdout
 
 
 @pytest.mark.parametrize(

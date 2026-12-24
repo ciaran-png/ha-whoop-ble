@@ -24,6 +24,7 @@ Assistant itself needs no cloud connection, login or API key.
 - [Two ways to use a strap](#two-ways-to-use-a-strap)
 - [How well is it tested?](#how-well-is-it-tested)
 - [A night on the wrist](#a-night-on-the-wrist)
+- [A workout on the wrist](#a-workout-on-the-wrist)
 - [After time away](#after-time-away)
 - [Screenshots](#screenshots)
 - [Requirements](#requirements)
@@ -97,7 +98,7 @@ machine has not been tried.
 
 **Recorded from hardware, replayed in the tests**
 
-The repository contains eleven sanitized files from eight recordings
+The repository contains twelve sanitized files from nine recordings
 (`tests/fixtures/`). The tests feed them to the integration as if a strap
 were connected.
 
@@ -114,6 +115,7 @@ were connected.
 | The session opening of firmware `50.44.1.0` | The same session |
 | The strap's sleep state, blood oxygen, and a burst of the pulse waveform it stores | Stored records from a night's session between the strap and the WHOOP app: the seconds around each change of the sleep state, three blood oxygen measurements, and one forty-second burst |
 | The estimate of sleep stages and of a night's figures | All 27,989 records of that night as plain numbers, with the stage timeline and the figures the WHOOP app showed for it |
+| Heart rate through a workout, against the app's heart rate zones | All 6,678 records of a second wearer's strength workout as plain numbers, with the figures the WHOOP app showed for the activity it detected. See [A workout on the wrist](#a-workout-on-the-wrist) |
 
 **Not checked on hardware yet**
 
@@ -215,6 +217,46 @@ comparison and what it does not show.
    optical sensor's settings. [docs/protocol.md](docs/protocol.md) lists
    them.
 5. WHOOP MG and WHOOP 4.0.
+
+## A workout on the wrist
+
+A second wearer took the strap to a gym: a walk there, about an hour of
+lifting and the walk back. The strap stored a record for every second, and
+the WHOOP app, when the strap was back, detected an activity by itself from
+11:43 to 13:19. Counting the strap's own records over that time, next to what
+the app showed:
+
+| | From the strap's records | WHOOP app |
+| --- | --- | --- |
+| Zone 0, under 109 bpm | 2:46 | 2:46 |
+| Zone 1, 109 to 135 bpm | 1:16:57 | 1:16:57 |
+| Zone 2, 136 to 149 bpm | 12:31 | 12:31 |
+| Zone 3, 150 to 162 bpm | 4:30 | 4:30 |
+| Zone 4, 163 to 175 bpm | 0:14 | 0:14 |
+| Zone 5, 176 bpm and up | 0:00 | 0:00 |
+| Highest heart rate | 166 bpm | 166 bpm |
+| Average heart rate | 125 bpm | 122 bpm |
+
+- **The time in each zone is a plain count** of the stored seconds whose
+  heart rate lies in the zone, over the 1:36:58 the app gives the activity.
+  Nothing is estimated. It agrees with the app to the second with the
+  activity taken to begin at 11:43:00, and for start times within half a
+  minute of that only.
+- **The zone limits are the app's**, which sets them for the account. The
+  strap knows nothing of zones.
+- **The average differs.** The mean of the same seconds is 125, their median
+  123; the app showed 122. Which average it uses is not known.
+- **Strain and calories are not here.** The app's 11.3 and 628 are worked out
+  by WHOOP. One activity is not enough to work out how.
+- **In motion the strap sends hardly any beat intervals:** 95 of the 5,818
+  seconds had one, so there is no heart rate variability during a workout.
+- **It has no class for lifting.** It called 61 % of the time still and the
+  rest walking.
+
+This is one workout of one wearer. The records and the app's figures are in
+the repository and the tests count the zones from them;
+[docs/protocol.md](docs/protocol.md#a-workout) has the rest. The integration
+does not show zones or activities yet.
 
 ## After time away
 

@@ -254,8 +254,8 @@ two markers is not one of them: in a later recording 11 of 213 batches had
 one inside, and each announced the number of its other frames.
 
 Record (type 47), generation 5, version 18, 112 content bytes. Seen in 330
-records of an evening and in the 27,989 records of a night, one for every
-second of it:
+records of an evening, in the 27,989 records of a night and in the 6,678
+records of a strength workout, one for every second of each:
 
 | Offset | Field |
 | ---: | --- |
@@ -269,8 +269,8 @@ second of it:
 | 29 | A second heart rate, `u8`: within 1 bpm of the first in 89 % of a night's records, and about a second ahead of it. Not used |
 | 33 | Movement in g with gravity removed, `f32` |
 | 37 | Gravity as x, y, z in g, three `f32` |
-| 49 | Step count, `u16`. It starts over two seconds after the strap is put on, and when the strap restarts |
-| 55 | Activity: 0 still, 1 walking, 2 running |
+| 49 | Step count, `u16`. It starts over two seconds after the strap is put on, and when the strap restarts. From 00:19 to 13:33 of one day it rose by 4,870 in all; the WHOOP app showed 4,737 steps for that day |
+| 55 | Activity: 0 still, 1 walking, 2 running. An hour of lifting was 0 for 61 % of the time and 1 for the rest: the strap has no class for it |
 | 61, 63 | Two more temperatures in tenths of a degree Celsius, `i16` each. They follow the skin temperature a degree or two below it. Not used |
 | 65 | Skin temperature in hundredths of a degree Celsius, `u16` |
 | 67, 68 | Two bytes that change every few minutes, in steps; a version 26 record carries the same two. Not decoded |
@@ -279,8 +279,39 @@ second of it:
 | 74 | Blood oxygen in percent while the strap has a reading, see below; 0 otherwise |
 
 Other bytes change too and are not decoded: 24 to 27 (their top bits follow
-the sleep state), 28, 32, 51, 53 to 54 (a count that only rises, with
-movement), 97 to 101 and 105 to 108.
+the sleep state), 28, 32, 51, 97 to 101 and 105 to 108.
+
+Bytes 53 to 54 hold a second count, `u16`. It rises only in seconds of
+activity class 1 or 2, by 1 to 4 a second, and by 6 to 8 in the second a
+stretch of walking begins; it starts over when the step count does. Over the
+day above it rose by 9,275, close to twice the step count. On the evening
+before, through two walks of a hundred steps each, it stayed at 0. What it
+counts is not known.
+
+### A workout
+
+A second wearer took the strap to a gym: a walk there, about an hour of
+lifting and the walk back. The WHOOP app, when the strap was back, detected
+an activity by itself from 11:43 to 13:19, 1:36:58 long.
+
+- **Heart rate.** Every one of the 5,818 seconds has one, between 97 and 166.
+  Counting the seconds whose heart rate lies in each of the app's zones gives
+  the app's time in every zone to the second, with the activity taken to
+  begin at 11:43:00, and its highest heart rate, 166. The count agrees for
+  start times from 11:42:50 to 11:43:34 and for no other within three
+  minutes. The app's time in a zone is a count of these records.
+- **Average heart rate.** The mean of the same seconds is 125.4 and their
+  median 123. The app showed 122. Which average that is, is not known.
+- **Beat intervals.** 95 of the 5,818 seconds have any: a wrist in motion
+  gives the strap almost none, so there is no heart rate variability to
+  speak of.
+- **Skin temperature** ran from 25.1 to 31.7 degrees, lower than on a wrist
+  at rest indoors.
+- The app's strain for the activity, 11.3, and its 628 calories are worked
+  out by WHOOP and are not in the records.
+
+The records and the app's figures are in `tests/fixtures/whoop5_workout.json`
+and the tests count the zones from them.
 
 ### Sleep state
 
@@ -361,7 +392,12 @@ rename it, reset sensors, or transfer firmware or certificates.
 ## Open questions
 
 - Blood oxygen against another device, and what its status codes mean.
-- The bytes of a version 18 record listed as not decoded.
+- The bytes of a version 18 record listed as not decoded, and what the second
+  count at 53 counts.
+- Which average of an activity's heart rate the WHOOP app shows, and how its
+  strain and calories follow from the heart rate.
+- Whether the movement and gravity of each second are enough to tell the
+  sets of a strength workout apart, and one exercise from another.
 - How well a night's sleep stages, heart rate variability, resting heart
   rate and respiratory rate, which the WHOOP app shows and the strap does not
   send, can be worked out from the records. The integration estimates them;
