@@ -1,11 +1,16 @@
 # Changelog
 
+## 0.1.1, 2026-12-23
+
+- Standalone mode: a strap that is paired with a phone lets only a paired connection subscribe to its own service, as seen on a WHOOP 5.0. The integration now asks Home Assistant's Bluetooth stack to pair when the strap refuses, where it used to give up and try again. Whether a strap accepts that pairing has not been tried yet.
+- README: what was recorded from a real strap and what is still open is brought up to date.
+
 ## 0.1.0, 2026-12-23
 
 First release.
 
 - WHOOP straps in broadcast mode: heart rate once a second, heart rate variability from the beat intervals the strap sends while the wearer keeps still, battery, and whether the strap is connected, read from the standard Bluetooth services next to the WHOOP app. No commands are sent to the strap. Run on a WHOOP 5.0 (hardware `WG50_r45`, firmware `50.38.1.0` and `50.44.1.0`) through an ESPHome Bluetooth proxy.
-- WHOOP straps in standalone mode: the same, plus on-wrist, charging, PowerPack attached, battery voltage, a double tap event, a wrist buzz, and optionally skin temperature, steps and activity from the strap's stored records. Built from sessions recorded between that strap and the WHOOP app, double taps, charging and PowerPack changes included, and replayed in the tests. A strap that is paired with a phone lets only a paired connection use its own service; the integration asks to pair when that happens, which has not been tried on a strap yet: experimental.
+- WHOOP straps in standalone mode: the same, plus on-wrist, charging, PowerPack attached, battery voltage, a double tap event, a wrist buzz, and optionally skin temperature, steps and activity from the strap's stored records. Built from sessions recorded between that strap and the WHOOP app, double taps, charging and PowerPack changes included, and replayed in the tests. Home Assistant has not yet held a standalone session with a real strap: experimental.
 - WHOOP Wireless PowerPack: battery level, read every half hour. Run on one PowerPack (hardware revision `16`, firmware `3.30.7.0`).
 - WHOOP MG and WHOOP 4.0 are implemented from protocol research and untested. A WHOOP 4.0's stored records are never read.
 - Setup shows the signal strength and the adapter or proxy that received a device, and names it by the end of its serial number.
