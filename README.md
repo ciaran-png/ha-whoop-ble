@@ -40,6 +40,7 @@ Assistant itself needs no cloud connection, login or API key.
 - [Help verify your strap](#help-verify-your-strap)
 - [Development](#development)
 - [Where this stands](#where-this-stands)
+- [Credits](#credits)
 - [License and disclaimer](#license-and-disclaimer)
 
 ## Two ways to use a strap
@@ -800,6 +801,21 @@ recording of the same strap with the WHOOP app, and the estimate of sleep
 was checked against that night; a night has not yet been read by Home
 Assistant itself. WHOOP MG and WHOOP 4.0 are untested.
 [How well is it tested?](#how-well-is-it-tested) has the details.
+
+## Credits
+
+This is not the first project to talk to a WHOOP strap without the WHOOP
+app. [NOOP](https://github.com/muftiarfan/noop), an offline companion app
+for WHOOP 4.0 and 5.0 straps on macOS and Android, was there before it and
+keeps its protocol notes in the open. This integration's early protocol
+research built on that public work. NOOP in turn names the projects it
+builds on in its
+[attribution](https://github.com/muftiarfan/noop/blob/main/ATTRIBUTION.md).
+
+NOOP is an app for a phone or a Mac. This project is the Home Assistant
+side: the two modes, the entities, the history of the time away, and what
+was checked on a strap through a Bluetooth proxy. Thank you to the people
+behind NOOP and behind the work it builds on.
 
 ## License and disclaimer
 

@@ -1647,13 +1647,24 @@ def test_readme_images_are_described() -> None:
     assert all(alt for alt in re.findall(r"!\[([^\]]*)\]\(", README))
 
 
+# The one other repository the README names: the project it credits for
+# earlier work on the same straps.
+CREDITED_REPOSITORIES = {"https://github.com/muftiarfan/noop"}
+
+
 def test_readme_addresses_name_this_repository() -> None:
     """Badges, the HACS link and the issue forms are those of this repository."""
     repository = MANIFEST["documentation"]
     owner, name = repository.split("/")[3:5]
     named = set(re.findall(r"https://github\.com/[\w.-]+/[\w.-]+", README))
-    assert named == {repository}
-    addresses = _repository_addresses(README)
+    # The only other repositories named are the ones the README credits for
+    # earlier work on the same straps.
+    assert named == {repository} | CREDITED_REPOSITORIES
+    addresses = [
+        address
+        for address in _repository_addresses(README)
+        if not address.startswith(tuple(CREDITED_REPOSITORIES))
+    ]
     assert addresses
     assert not [
         address for address in addresses if not _repository_address_resolves(address)
