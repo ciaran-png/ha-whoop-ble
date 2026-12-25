@@ -8,7 +8,7 @@ they arrive and works out from them where a sleep began and ended, a stage
 for each epoch of it (awake, light, deep, REM), and a few numbers for the
 night. Nothing but the epochs is kept: 36 hours of them at most.
 
-It is an estimate, checked against the WHOOP app's figures for one night of
+It is an estimate, checked against the WHOOP app's figures for two nights of
 one wearer. docs/sleep-estimate.md says how it was checked and what that
 does and does not show.
 
@@ -22,27 +22,36 @@ A sleep period
     Inside it, sleep starts at the first ``onset_minutes`` without an awake
     epoch in which the heart rate has come down by ``onset_drop`` from where
     it was when the wearer first lay still, and at the latest when the flag
-    says "sleep". It ends at the last epoch that is not awake.
+    says "sleep". It ends at the last epoch that is not awake. Start and end
+    are then moved inwards to the nearest five-minute mark, which is how the
+    WHOOP app gives them.
 
 An epoch, judged over ``window`` epochs either side
-    awake: the wearer moved, or turned, in at least ``awake_move`` of them.
+    awake: the wearer moved, or turned, in at least ``awake_move`` of them;
+    or in ``awake_some`` of them with the heart rate over the window
+    ``awake_heart_rate`` above the night's low.
     REM: the body is still and the heart is not settled. The slow swings of
     the beat intervals outweigh the beat-to-beat ones (their standard
     deviation over RMSSD is at least ``rem_ratio``), the heart rate is
     ``rem_heart_rate`` above the night's low, and sleep began at least
     ``rem_latency_minutes`` ago.
-    deep: nothing moved in the whole window and the beat-to-beat swings
-    dominate (the same ratio is at most ``deep_ratio``).
+    deep: nothing moved in the whole window, the beat-to-beat swings
+    dominate (the same ratio is at most ``deep_ratio``) and the heart rate is
+    steady: second by second it spreads no wider than ``deep_steadiness``
+    over ``steady_window`` epochs either side. Nothing moved in the
+    ``deep_settle`` epochs before the window either.
     light: everything else.
     A majority vote over ``smooth`` epochs either side removes flicker.
 
 The numbers of a night
     Resting heart rate: the median of the epochs' heart rates over the sleep.
-    Heart rate variability: RMSSD over the deep sleep, or over all the sleep
-    when there are under five minutes of it.
+    Heart rate variability: RMSSD over the last five minutes that are mostly
+    deep sleep; with none, over the deep sleep, or over all the sleep when
+    there are under five minutes of it.
     Respiratory rate: the median, over the five-minute blocks that lie wholly
-    in sleep, of the strongest rhythm of the beat intervals between 9 and 24
-    a minute.
+    in light or deep sleep, of the strongest rhythm of the beat intervals
+    between 9 and 24 a minute; over all the sleep when there are under three
+    such blocks.
     Blood oxygen and skin temperature: the mean of what the strap recorded
     during the sleep.
     Time in bed runs from falling asleep to the end; efficiency is the share
@@ -75,6 +84,8 @@ BREATH_SAMPLE_HZ = 2.0
 BREATH_BIN_HZ = 0.005
 # Deep sleep shorter than this is not enough to take the variability from.
 MIN_DEEP_SECONDS = 300
+HRV_BLOCK_EPOCHS = 10
+SNAP_EPOCHS = 10
 
 AWAKE = "awake"
 LIGHT = "light"
@@ -90,19 +101,29 @@ class Params:
     # An epoch counts as moved above this peak movement, in g.
     move_g: float = 0.05
     # ...or when gravity swung by this much from the epoch before, in g.
-    turn_g: float = 0.10
+    turn_g: float = 0.15
     # Epochs either side that an epoch is judged over (5 = 5.5 minutes).
     window: int = 5
     # Share of moved epochs in the window that makes an epoch awake.
-    awake_move: float = 0.5
+    awake_move: float = 0.6
+    # ...or a smaller share of them, when the heart rate over the window is
+    # this far above the night's low.
+    awake_some: float = 0.45
+    awake_heart_rate: float = 0.30
     # SDNN / RMSSD at or above which the heart is "unsettled".
     rem_ratio: float = 2.0
     # ...and how far above the night's 10th-percentile heart rate it must be.
     rem_heart_rate: float = 0.10
     # Minutes after sleep began before an unsettled, still epoch can be REM.
     rem_latency_minutes: float = 45.0
-    # SDNN / RMSSD at or below which a motionless window is deep sleep.
-    deep_ratio: float = 1.35
+    # SDNN / RMSSD at or below which a motionless window can be deep sleep...
+    deep_ratio: float = 1.5
+    # ...when the heart rate, second by second, also spreads no wider than
+    # this over ``steady_window`` epochs either side, in bpm.
+    deep_steadiness: float = 1.6
+    steady_window: int = 2
+    # Epochs before the window in which nothing may have moved either.
+    deep_settle: int = 6
     # Epochs either side of the majority vote.
     smooth: int = 2
     # Minutes without an awake epoch that start the sleep...
@@ -121,6 +142,7 @@ class _Epoch:
     # One bit per second already folded in: a batch sent twice counts once.
     seen: int = 0
     heart_sum: int = 0
+    heart_sq: int = 0
     heart_n: int = 0
     move_max: float = 0.0
     gravity_sum: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
@@ -386,6 +408,7 @@ class SleepTracker:
         self._version += 1
         if record.heart_rate:
             epoch.heart_sum += record.heart_rate
+            epoch.heart_sq += record.heart_rate * record.heart_rate
             epoch.heart_n += 1
         if record.movement_g is not None and math.isfinite(record.movement_g):
             epoch.move_max = max(epoch.move_max, record.movement_g)
@@ -580,6 +603,21 @@ class SleepTracker:
         if not asleep_positions:
             return None
         end = asleep_positions[-1]
+        origin = first + start
+        # A sleep that is over is given from one five-minute mark to another:
+        # the first after it began and the last before it ended.
+        lead = -origin % SNAP_EPOCHS
+        tail = (origin + end + 1) % SNAP_EPOCHS
+        if complete and end + 1 - lead - tail >= SNAP_EPOCHS:
+            epochs = epochs[lead : end + 1 - tail]
+            stages = stages[lead : end + 1 - tail]
+            origin += lead
+            asleep_positions = [
+                p for p, stage in enumerate(stages) if stage in (LIGHT, DEEP, REM)
+            ]
+            if not asleep_positions:
+                return None
+            end = len(stages) - 1
         span = range(end + 1)
         minutes = dict.fromkeys(STAGES, 0.0)
         missing = 0.0
@@ -592,26 +630,52 @@ class SleepTracker:
         asleep = [epochs[p] for p in asleep_positions]
         asleep = [epoch for epoch in asleep if epoch is not None]
         heart = [epoch.heart_rate for epoch in asleep if epoch.heart_rate is not None]
-        # Variability over deep sleep, or over all of it when there is little.
-        settled = [epochs[p] for p in asleep_positions if stages[p] == DEEP]
-        settled = [epoch for epoch in settled if epoch is not None]
-        if len(settled) * EPOCH_SECONDS < MIN_DEEP_SECONDS:
-            settled = asleep
+        # Variability: the last five minutes that are mostly deep sleep.
+        # Failing that, all the deep sleep, or all the sleep when there is
+        # little of it.
+        settled: list[_Epoch] = []
+        for block in range((end + 1) // HRV_BLOCK_EPOCHS - 1, -1, -1):
+            positions = range(block * HRV_BLOCK_EPOCHS, (block + 1) * HRV_BLOCK_EPOCHS)
+            if 2 * sum(stages[p] == DEEP for p in positions) < HRV_BLOCK_EPOCHS:
+                continue
+            found = [epoch for p in positions if (epoch := epochs[p]) is not None]
+            if sum(epoch.diff_n for epoch in found) >= 100:
+                settled = found
+                break
+        if not settled:
+            settled = [
+                epoch
+                for p in asleep_positions
+                if stages[p] == DEEP and (epoch := epochs[p]) is not None
+            ]
+            if len(settled) * EPOCH_SECONDS < MIN_DEEP_SECONDS:
+                settled = asleep
         diff_n = sum(epoch.diff_n for epoch in settled)
         diff_sq = sum(epoch.diff_sq for epoch in settled)
         oxygen_n = sum(epoch.oxygen_n for epoch in asleep)
         skin_n = sum(epoch.skin_n for epoch in asleep)
-        # Breathing: the blocks that lie wholly in sleep.
-        asleep_indexes = {epoch.index for epoch in asleep}
-        rates = [
-            rate
-            for block, rate in self._breaths.items()
-            if all(
-                block * BREATH_BLOCK_EPOCHS + offset in asleep_indexes
-                for offset in range(BREATH_BLOCK_EPOCHS)
-            )
-        ]
-        origin = first + start
+
+        # Breathing: the blocks that lie wholly in light and deep sleep, where
+        # it is regular; all the sleep when there are too few of those.
+        def rates_within(indexes: set[int]) -> list[float]:
+            return [
+                rate
+                for block, rate in self._breaths.items()
+                if all(
+                    block * BREATH_BLOCK_EPOCHS + offset in indexes
+                    for offset in range(BREATH_BLOCK_EPOCHS)
+                )
+            ]
+
+        rates = rates_within(
+            {
+                epoch.index
+                for p in asleep_positions
+                if stages[p] != REM and (epoch := epochs[p]) is not None
+            }
+        )
+        if len(rates) < 3:
+            rates = rates_within({epoch.index for epoch in asleep})
         return SleepSummary(
             start=origin * EPOCH_SECONDS,
             end=(origin + end + 1) * EPOCH_SECONDS,
@@ -634,7 +698,11 @@ class SleepTracker:
                 for position in span
             ),
             wake_events=sum(
-                1 for stage, _run in groupby(stages[: end + 1]) if stage == AWAKE
+                1
+                for stage, _run in groupby(
+                    stages[asleep_positions[0] : asleep_positions[-1] + 1]
+                )
+                if stage == AWAKE
             ),
         )
 
@@ -714,6 +782,23 @@ class SleepTracker:
                 return position
         return by_flag
 
+    def _steadiness(self, epochs: list[_Epoch | None], position: int) -> float | None:
+        """Return the spread of the heart rate, second by second, around an epoch."""
+        window = self.params.steady_window
+        count = total = squares = 0
+        for p in range(
+            max(0, position - window), min(len(epochs), position + window + 1)
+        ):
+            other = epochs[p]
+            if other is None:
+                continue
+            count += other.heart_n
+            total += other.heart_sum
+            squares += other.heart_sq
+        if count <= 30:
+            return None
+        return math.sqrt(max(0.0, squares / count - (total / count) ** 2))
+
     def _stage(
         self,
         epochs: list[_Epoch | None],
@@ -740,11 +825,16 @@ class SleepTracker:
             rr_n = rr_sum = rr_sq = diff_sq = 0.0
             diff_n = 0
             still = True
+            present = stirred = heart_sum = heart_n = 0
             for p in window:
                 other = epochs[p]
                 if other is None:
                     continue
                 still = still and not moved[p]
+                present += 1
+                stirred += bool(moved[p])
+                heart_sum += other.heart_sum
+                heart_n += other.heart_n
                 rr_n += other.rr_n
                 rr_sum += other.rr_sum
                 rr_sq += other.rr_sq
@@ -755,7 +845,21 @@ class SleepTracker:
                 variance = max(0.0, rr_sq / rr_n - (rr_sum / rr_n) ** 2)
                 ratio = math.sqrt(variance) / math.sqrt(diff_sq / diff_n)
             rate = epoch.heart_rate
-            if awake[position]:
+            # Stirring with the heart rate well up is awake too.
+            roused = (
+                bool(low)
+                and heart_n > 0
+                and stirred >= params.awake_some * present
+                and heart_sum / heart_n >= low * (1 + params.awake_heart_rate)
+            )
+            # Deep sleep takes a while to settle into.
+            settled = still and not any(
+                moved[p]
+                for p in range(
+                    max(0, position - params.window - params.deep_settle), position
+                )
+            )
+            if awake[position] or roused:
                 stage = AWAKE
             elif (
                 ratio is not None
@@ -766,7 +870,13 @@ class SleepTracker:
                 and position >= latency
             ):
                 stage = REM
-            elif still and ratio is not None and ratio <= params.deep_ratio:
+            elif (
+                settled
+                and ratio is not None
+                and ratio <= params.deep_ratio
+                and (spread := self._steadiness(epochs, position)) is not None
+                and spread <= params.deep_steadiness
+            ):
                 stage = DEEP
             else:
                 stage = LIGHT

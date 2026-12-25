@@ -9,7 +9,7 @@ docs/sleep-estimate.md.
 
 from collections import Counter
 from dataclasses import replace
-from itertools import pairwise
+from itertools import groupby, pairwise
 import math
 
 import pytest
@@ -105,11 +105,11 @@ APP = REAL_NIGHT["app"]
 APP_STAGES = {"A": AWAKE, "L": LIGHT, "D": DEEP, "R": REM}
 
 
-def real_night() -> list[HistoryRecord]:
-    """Return the night's records, decoded the way a strap's are."""
-    first = REAL_NIGHT["first_second"]
+def records_of(fixture: dict) -> list[HistoryRecord]:
+    """Return a recorded night's records, decoded the way a strap's are."""
+    first = fixture["first_second"]
     records = []
-    for second, heart_rate, ticks, movement, x, y, z, state, oxygen, skin in REAL_NIGHT[
+    for second, heart_rate, ticks, movement, x, y, z, state, oxygen, skin in fixture[
         "records"
     ]:
         record = parse_history_record(
@@ -132,11 +132,14 @@ def real_night() -> list[HistoryRecord]:
     return records
 
 
-@pytest.fixture(scope="module")
-def real() -> SleepSummary:
-    """Return the estimate for the night, fed two minutes at a time."""
+def real_night() -> list[HistoryRecord]:
+    """Return the first night's records."""
+    return records_of(REAL_NIGHT)
+
+
+def estimate_of(records: list[HistoryRecord]) -> SleepSummary:
+    """Return the estimate for a recorded night, fed two minutes at a time."""
     tracker = SleepTracker()
-    records = real_night()
     edge = records[0].timestamp + BATCH
     batch: list[HistoryRecord] = []
     for record in records:
@@ -152,6 +155,12 @@ def real() -> SleepSummary:
     summary = tracker.last_sleep
     assert summary is not None
     return summary
+
+
+@pytest.fixture(scope="module")
+def real() -> SleepSummary:
+    """Return the estimate for the first night."""
+    return estimate_of(real_night())
 
 
 def against_the_app(summary: SleepSummary) -> list[tuple[str, str]]:
@@ -218,19 +227,20 @@ def test_real_night_fixture() -> None:
 
 def test_real_night_start_and_end(real: SleepSummary) -> None:
     """The app: asleep from 01:10 to 07:55."""
-    assert real.start - APP["sleep_start"] == -150
-    assert real.end - APP["sleep_end"] == 120
+    assert real.start == APP["sleep_start"]
+    assert real.end == APP["sleep_end"]
     assert real.missing_minutes == 0
     assert real.complete
 
 
 def test_real_night_minutes_of_each_stage(real: SleepSummary) -> None:
     """The app: 77 awake, 189 light, 56 deep, 83 REM; 5 h 28 min of sleep."""
-    assert real.minutes == {AWAKE: 85.0, LIGHT: 183.0, DEEP: 54.0, REM: 87.5}
-    assert real.sleep_minutes == 324.5
+    assert real.minutes == {AWAKE: 84.5, LIGHT: 200.5, DEEP: 36.5, REM: 83.5}
+    assert real.sleep_minutes == 320.5
     for stage in STAGES:
-        assert abs(real.minutes[stage] - APP["minutes"][stage]) <= 8
-    assert abs(real.sleep_minutes - APP["hours_of_sleep_minutes"]) <= 4
+        assert abs(real.minutes[stage] - APP["minutes"][stage]) <= 19.5
+    assert abs(real.minutes[REM] - APP["minutes"][REM]) <= 0.5
+    assert abs(real.sleep_minutes - APP["hours_of_sleep_minutes"]) <= 7.5
 
 
 def test_real_night_figures_that_follow_from_the_stages(real: SleepSummary) -> None:
@@ -244,42 +254,40 @@ def test_real_night_figures_that_follow_from_the_stages(real: SleepSummary) -> N
         == (APP["efficiency_percent"])
     )
     assert APP["minutes"]["deep"] + APP["minutes"]["rem"] == APP["restorative_minutes"]
-    assert real.time_in_bed_minutes == 409.5
-    assert real.efficiency == pytest.approx(79.2, abs=0.05)
-    assert real.restorative_minutes == 141.5
-    assert real.wake_events == 13
-    assert abs(real.time_in_bed_minutes - APP["time_in_bed_minutes"]) <= 5
-    assert abs(real.efficiency - APP["efficiency_percent"]) < 2
-    assert abs(real.restorative_minutes - APP["restorative_minutes"]) <= 3
-    assert abs(real.wake_events - APP["wake_events"]) <= 1
+    assert real.time_in_bed_minutes == APP["time_in_bed_minutes"] == 405
+    assert real.efficiency == pytest.approx(79.1, abs=0.05)
+    assert real.restorative_minutes == 120.0
+    assert real.wake_events == APP["wake_events"] == 12
+    assert abs(real.efficiency - APP["efficiency_percent"]) < 1.9
+    assert abs(real.restorative_minutes - APP["restorative_minutes"]) <= 19
 
 
 def test_real_night_numbers(real: SleepSummary) -> None:
     """The app: 54 bpm, 49 ms, 16.1 breaths a minute."""
-    assert real.resting_heart_rate == pytest.approx(55.0, abs=0.05)
-    assert real.hrv_rmssd_ms == pytest.approx(44.8, abs=0.05)
-    assert real.respiratory_rate == pytest.approx(15.8, abs=0.05)
-    assert abs(real.resting_heart_rate - APP["resting_heart_rate"]) < 1.1
-    assert abs(real.hrv_rmssd_ms - APP["heart_rate_variability_ms"]) < 4.3
-    assert abs(real.respiratory_rate - APP["respiratory_rate"]) < 0.3
+    assert real.resting_heart_rate == pytest.approx(54.6, abs=0.05)
+    assert real.hrv_rmssd_ms == pytest.approx(49.3, abs=0.05)
+    assert real.respiratory_rate == pytest.approx(16.11, abs=0.01)
+    assert abs(real.resting_heart_rate - APP["resting_heart_rate"]) < 0.7
+    assert abs(real.hrv_rmssd_ms - APP["heart_rate_variability_ms"]) < 0.3
+    assert abs(real.respiratory_rate - APP["respiratory_rate"]) < 0.02
     # The app showed neither of these for the night.
     assert real.blood_oxygen == pytest.approx(95.0, abs=0.05)
-    assert real.skin_temperature == pytest.approx(34.87, abs=0.005)
+    assert real.skin_temperature == pytest.approx(34.86, abs=0.005)
 
 
 def test_real_night_epoch_by_epoch(real: SleepSummary) -> None:
     pairs = against_the_app(real)
-    assert len(pairs) == 819
+    assert len(pairs) == 810
     table = Counter(pairs)
     # Rows: what the app said. Columns: awake, light, deep, REM here.
     assert [[table[app, here] for here in STAGES] for app in STAGES] == [
-        [108, 36, 0, 13],
-        [41, 270, 46, 21],
-        [0, 53, 62, 0],
-        [21, 7, 0, 141],
+        [121, 18, 0, 9],
+        [18, 318, 16, 26],
+        [0, 58, 57, 0],
+        [30, 7, 0, 132],
     ]
     agreed = sum(table[stage, stage] for stage in STAGES) / len(pairs)
-    assert agreed == pytest.approx(0.709, abs=0.001)
+    assert agreed == pytest.approx(0.775, abs=0.001)
     # Cohen's kappa: agreement beyond what the shares of the stages give.
     by_chance = (
         sum(
@@ -289,18 +297,18 @@ def test_real_night_epoch_by_epoch(real: SleepSummary) -> None:
         )
         / len(pairs) ** 2
     )
-    assert (agreed - by_chance) / (1 - by_chance) == pytest.approx(0.58, abs=0.005)
+    assert (agreed - by_chance) / (1 - by_chance) == pytest.approx(0.667, abs=0.005)
     # Asleep or awake only.
     same_side = sum(
         count
         for (app, here), count in table.items()
         if (app == AWAKE) == (here == AWAKE)
     )
-    assert same_side / len(pairs) == pytest.approx(0.864, abs=0.001)
+    assert same_side / len(pairs) == pytest.approx(0.907, abs=0.001)
     # Calling every epoch light would agree less than half the time.
     assert sum(count for (app, _), count in table.items() if app == LIGHT) / len(
         pairs
-    ) == pytest.approx(0.462, abs=0.001)
+    ) == pytest.approx(0.467, abs=0.001)
 
 
 def test_real_night_the_straps_own_flag_agrees_less(real: SleepSummary) -> None:
@@ -321,7 +329,156 @@ def test_real_night_the_straps_own_flag_agrees_less(real: SleepSummary) -> None:
         == (flags[start].most_common(1)[0][0] != "sleep")
         for start in epochs
     )
-    assert agreed / len(epochs) == pytest.approx(0.702, abs=0.005)
+    assert agreed / len(epochs) == pytest.approx(0.709, abs=0.005)
+
+
+# --- A second night, without its first two hours ------------------------------
+
+SECOND_NIGHT = load_fixture("whoop5_night_2.json")
+SECOND_APP = SECOND_NIGHT["app"]
+# The first half minute there are records for.
+SECOND_FROM = (
+    SECOND_NIGHT["first_second"] - SECOND_NIGHT["first_second"] % EPOCH_SECONDS
+)
+
+
+@pytest.fixture(scope="module")
+def second() -> SleepSummary:
+    """Return the estimate for the second night."""
+    return estimate_of(records_of(SECOND_NIGHT))
+
+
+def second_app_stages() -> dict[int, str]:
+    """Return the app's stage for every half minute of its sleep."""
+    return {
+        SECOND_APP["sleep_start"] + position * EPOCH_SECONDS: APP_STAGES[letter]
+        for position, letter in enumerate(SECOND_APP["stages"])
+    }
+
+
+def test_second_night_fixture() -> None:
+    assert SECOND_NIGHT["columns"] == REAL_NIGHT["columns"]
+    records = records_of(SECOND_NIGHT)
+    assert len(records) == 27844
+    # One for every second, but for one second without.
+    steps = Counter(
+        after.timestamp - before.timestamp for before, after in pairwise(records)
+    )
+    assert steps == {1: 27842, 2: 1}
+    assert Counter(record.rest_state for record in records) == {
+        "sleep": 20374,
+        "up": 7470,
+    }
+    # The app's sleep began two hours and four minutes before the records do.
+    assert SECOND_FROM - SECOND_APP["sleep_start"] == 7440
+    assert len(SECOND_APP["stages"]) == 1170
+
+
+def test_second_night_app_figures_follow_from_its_stages() -> None:
+    """The app: 8 h 42 min of 9 h 45 min asleep, 89 % efficiency, 3 h 58 min
+    restorative, 87 % of the 10 h 1 min it says were needed."""
+    app = SECOND_APP
+    assert sum(app["minutes"].values()) == app["time_in_bed_minutes"] == 585
+    assert (
+        app["time_in_bed_minutes"] - app["minutes"]["awake"]
+        == (app["hours_of_sleep_minutes"])
+    )
+    assert (
+        round(100 * app["hours_of_sleep_minutes"] / app["time_in_bed_minutes"])
+        == (app["efficiency_percent"])
+    )
+    assert app["minutes"]["deep"] + app["minutes"]["rem"] == app["restorative_minutes"]
+    assert (
+        round(100 * app["hours_of_sleep_minutes"] / app["sleep_needed_minutes"])
+        == (app["hours_vs_needed_percent"])
+    )
+    # Its sleep screen draws ten stretches awake of its 23 wake events: the
+    # short ones are narrower than a pixel there.
+    drawn = sum(1 for letter, _ in groupby(app["stages"]) if letter == "A")
+    assert (drawn, app["wake_events"]) == (10, 23)
+
+
+def test_second_night_start_and_end(second: SleepSummary) -> None:
+    """The app: asleep from 23:10 to 08:55. The records begin at 01:14."""
+    assert second.start == SECOND_FROM + 60
+    assert second.end == SECOND_APP["sleep_end"]
+    assert second.missing_minutes == 0
+    assert second.complete
+
+
+def test_second_night_minutes_of_each_stage(second: SleepSummary) -> None:
+    """The app, from 01:14 on: 52.5 awake, 230.5 light, 28.5 deep, 149.5 REM."""
+    theirs = Counter(
+        stage for start, stage in second_app_stages().items() if start >= SECOND_FROM
+    )
+    assert {stage: theirs[stage] / 2 for stage in STAGES} == {
+        AWAKE: 52.5,
+        LIGHT: 230.5,
+        DEEP: 28.5,
+        REM: 149.5,
+    }
+    assert second.minutes == {AWAKE: 63.5, LIGHT: 215.5, DEEP: 36.5, REM: 144.5}
+    assert second.sleep_minutes == 396.5
+    assert second.time_in_bed_minutes == 460.0
+    assert second.efficiency == pytest.approx(86.2, abs=0.05)
+    assert second.restorative_minutes == 181.0
+    assert second.wake_events == 13
+    # Eleven minutes more awake than the app's, eight more deep, five less
+    # REM, fifteen less light.
+    assert second.minutes[AWAKE] - theirs[AWAKE] / 2 == 11
+    assert second.minutes[DEEP] - theirs[DEEP] / 2 == 8
+    assert second.minutes[REM] - theirs[REM] / 2 == -5
+    assert second.minutes[LIGHT] - theirs[LIGHT] / 2 == -15
+
+
+def test_second_night_numbers(second: SleepSummary) -> None:
+    """The app: 54 bpm, 46 ms, 15.0 breaths a minute, for the whole night."""
+    assert second.resting_heart_rate == pytest.approx(52.0, abs=0.05)
+    assert second.hrv_rmssd_ms == pytest.approx(47.5, abs=0.05)
+    assert second.respiratory_rate == pytest.approx(15.27, abs=0.01)
+    # The heart rate was higher in the two hours that are missing here.
+    assert abs(second.resting_heart_rate - SECOND_APP["resting_heart_rate"]) < 2.1
+    assert abs(second.hrv_rmssd_ms - SECOND_APP["heart_rate_variability_ms"]) < 1.6
+    assert abs(second.respiratory_rate - SECOND_APP["respiratory_rate"]) < 0.3
+    assert second.blood_oxygen == pytest.approx(95.7, abs=0.05)
+    assert second.skin_temperature == pytest.approx(33.56, abs=0.005)
+
+
+def test_second_night_epoch_by_epoch(second: SleepSummary) -> None:
+    """Every half minute from the first record to the later of the two ends."""
+    theirs = second_app_stages()
+    ours = dict(second.stages)
+    last = max(SECOND_APP["sleep_end"], second.end)
+    pairs = [
+        (theirs.get(start, AWAKE), ours.get(start) or AWAKE)
+        for start in range(SECOND_FROM, last, EPOCH_SECONDS)
+    ]
+    assert len(pairs) == 922
+    table = Counter(pairs)
+    # Rows: what the app said. Columns: awake, light, deep, REM here.
+    assert [[table[app, here] for here in STAGES] for app in STAGES] == [
+        [66, 29, 0, 10],
+        [27, 337, 28, 69],
+        [0, 12, 45, 0],
+        [36, 53, 0, 210],
+    ]
+    agreed = sum(table[stage, stage] for stage in STAGES) / len(pairs)
+    assert agreed == pytest.approx(0.714, abs=0.001)
+    by_chance = (
+        sum(
+            sum(table[stage, here] for here in STAGES)
+            * sum(table[app, stage] for app in STAGES)
+            for stage in STAGES
+        )
+        / len(pairs) ** 2
+    )
+    assert (agreed - by_chance) / (1 - by_chance) == pytest.approx(0.555, abs=0.005)
+    same_side = sum(
+        count
+        for (app, here), count in table.items()
+        if (app == AWAKE) == (here == AWAKE)
+    )
+    assert same_side / len(pairs) == pytest.approx(0.889, abs=0.001)
 
 
 # --- A whole night -----------------------------------------------------------
@@ -332,12 +489,12 @@ def test_a_night_is_found_from_falling_asleep_to_getting_up() -> None:
     assert summary is not None
     assert summary.complete
     # The strap's flag said "sleep" half an hour after the wearer fell
-    # asleep. The start is put where the heart rate had come down: within
-    # two minutes of when the made-up wearer fell asleep.
-    assert minute_of(summary.start) == 43.0
-    assert abs(minute_of(summary.start) - FULL_NIGHT_ASLEEP_AFTER) <= 2
+    # asleep. The start is put where the heart rate had come down, two
+    # minutes before the made-up wearer fell asleep, and from there on the
+    # next five-minute mark: the minute the wearer fell asleep.
+    assert minute_of(summary.start) == FULL_NIGHT_ASLEEP_AFTER
     assert minute_of(summary.end) == FULL_NIGHT_UP_AFTER
-    assert summary.time_in_bed_minutes == 392.0
+    assert summary.time_in_bed_minutes == 390.0
     assert summary.missing_minutes == 0
 
 
@@ -347,26 +504,25 @@ def test_a_night_is_staged_as_it_was_built() -> None:
     truth = built(FULL_NIGHT)
     pairs = Counter((truth[start], stage) for start, stage in summary.stages)
     right = sum(count for (was, said), count in pairs.items() if was == said)
-    assert len(summary.stages) == 784
-    assert right / len(summary.stages) == pytest.approx(0.958, abs=0.001)
+    assert len(summary.stages) == 780
+    assert right / len(summary.stages) == pytest.approx(0.955, abs=0.001)
     # Where it is wrong, it is at the joins: a stage is judged over five and
     # a half minutes, so a change shows a few epochs early or late.
     assert pairs == {
-        (AWAKE, AWAKE): 20,
-        (AWAKE, LIGHT): 4,
-        (DEEP, DEEP): 174,
-        (DEEP, LIGHT): 6,
-        (LIGHT, AWAKE): 1,
-        (LIGHT, LIGHT): 377,
+        (AWAKE, AWAKE): 19,
+        (AWAKE, REM): 1,
+        (DEEP, DEEP): 168,
+        (DEEP, LIGHT): 12,
+        (LIGHT, LIGHT): 378,
         (LIGHT, REM): 22,
         (REM, REM): 180,
     }
-    assert summary.minutes == {AWAKE: 10.5, LIGHT: 193.5, DEEP: 87.0, REM: 101.0}
+    assert summary.minutes == {AWAKE: 9.5, LIGHT: 195.0, DEEP: 84.0, REM: 101.5}
     for stage in STAGES:
         assert summary.minutes[stage] == pytest.approx(
-            FULL_NIGHT_MINUTES[stage], abs=11
+            FULL_NIGHT_MINUTES[stage], abs=12
         )
-    assert summary.sleep_minutes == 381.5
+    assert summary.sleep_minutes == 380.5
 
 
 def test_the_numbers_of_a_night() -> None:
@@ -423,7 +579,13 @@ def test_a_period_is_open_until_the_wearer_has_been_up_for_twenty_minutes() -> N
     assert tracker.sleep_in_progress is None
     finished = tracker.last_sleep
     assert finished is not None
-    assert replace(finished, complete=False) == running
+    # While it goes on a sleep starts where it was found to: 43 minutes in.
+    # Once it is over it starts on the five-minute mark after that.
+    assert minute_of(running.start) == 43.0
+    assert minute_of(finished.start) == 45.0
+    assert finished.end == running.end
+    assert finished.stages == running.stages[4:]
+    assert finished.minutes[LIGHT] == running.minutes[LIGHT] - 2
 
 
 def test_finish_closes_a_period_that_is_open() -> None:
@@ -484,7 +646,7 @@ def test_hours_without_records_end_a_period() -> None:
     tracker.add_many(records[360 * 60 :])
     first, second = tracker._periods()
     assert first.complete
-    assert minute_of(first.start) == 43.0
+    assert minute_of(first.start) == 45.0
     assert minute_of(first.end) == 180.0
     # What follows the gap is a sleep of its own, from where it resumes.
     assert second.complete
@@ -501,7 +663,7 @@ def test_minutes_without_records_are_counted_as_missing() -> None:
     summary = tracker.last_sleep
     assert summary is not None
     assert summary.missing_minutes == 10.0
-    assert sum(summary.minutes.values()) + summary.missing_minutes == 392.0
+    assert sum(summary.minutes.values()) + summary.missing_minutes == 390.0
     assert [stage for start, stage in summary.stages if stage is None] == [None] * 20
 
 
@@ -514,8 +676,8 @@ def test_memory_is_bounded() -> None:
     # The newest night is whole.
     summary = tracker.last_sleep
     assert summary is not None
-    assert summary.start == START + 2 * 86400 + 43 * 60
-    assert summary.minutes == {AWAKE: 10.5, LIGHT: 193.5, DEEP: 87.0, REM: 101.0}
+    assert summary.start == START + 2 * 86400 + 45 * 60
+    assert summary.minutes == {AWAKE: 9.5, LIGHT: 195.0, DEEP: 84.0, REM: 101.5}
 
 
 # --- What there is not enough for --------------------------------------------
@@ -540,9 +702,9 @@ def test_under_twenty_minutes_of_sleep_are_not_a_period() -> None:
     assert tracked([lying_still(10), light(19), up_and_about(30)]).last_sleep is None
     summary = tracked([lying_still(10), light(21), up_and_about(30)]).last_sleep
     assert summary is not None
-    # Two minutes early: the five minutes in which the heart rate is down
-    # may begin before it is all the way down.
-    assert summary.minutes[LIGHT] == 23.0
+    # From one five-minute mark to the next: minute 10 to minute 30.
+    assert summary.minutes[LIGHT] == 20.0
+    assert summary.time_in_bed_minutes == 20.0
 
 
 def test_records_without_a_rest_state_give_no_sleep() -> None:
@@ -564,8 +726,8 @@ def test_without_beat_intervals_there_is_only_awake_and_light() -> None:
     assert summary is not None
     assert summary.minutes[DEEP] == 0
     assert summary.minutes[REM] == 0
-    assert summary.minutes[AWAKE] == 10.5
-    assert summary.minutes[LIGHT] == 381.5
+    assert summary.minutes[AWAKE] == 9.5
+    assert summary.minutes[LIGHT] == 380.5
     assert summary.hrv_rmssd_ms is None
     assert summary.respiratory_rate is None
     # The heart rate, the blood oxygen and the skin temperature are there.
@@ -588,13 +750,18 @@ def test_a_short_sleep_has_no_rem_before_its_time() -> None:
 def test_the_thresholds_are_the_documented_ones() -> None:
     assert Params() == Params(
         move_g=0.05,
-        turn_g=0.10,
+        turn_g=0.15,
         window=5,
-        awake_move=0.5,
+        awake_move=0.6,
+        awake_some=0.45,
+        awake_heart_rate=0.30,
         rem_ratio=2.0,
         rem_heart_rate=0.10,
         rem_latency_minutes=45.0,
-        deep_ratio=1.35,
+        deep_ratio=1.5,
+        deep_steadiness=1.6,
+        steady_window=2,
+        deep_settle=6,
         smooth=2,
         onset_minutes=5.0,
         onset_drop=0.10,
@@ -606,8 +773,23 @@ def test_the_thresholds_are_the_documented_ones() -> None:
 def test_a_stricter_threshold_for_deep_sleep_finds_less_of_it() -> None:
     """The made-up deep sleep sits at 0.64, well under the threshold."""
     records = night(START, FULL_NIGHT)
-    for ratio, minutes in ((1.35, 87.0), (0.7, 75.0), (0.5, 0.0)):
+    for ratio, minutes in ((1.5, 84.0), (0.7, 75.0), (0.5, 0.0)):
         tracker = SleepTracker(Params(deep_ratio=ratio))
+        tracker.add_many(records)
+        summary = tracker.last_sleep
+        assert summary is not None
+        assert summary.minutes[DEEP] == minutes
+
+
+def test_deep_sleep_needs_a_steady_heart_rate() -> None:
+    """The made-up heart rate does not move within a stage. One that goes up
+    and down by three beats from second to second is not steady enough."""
+    records = [
+        replace(record, heart_rate=record.heart_rate + (3 if index % 2 else -3))
+        for index, record in enumerate(night(START, FULL_NIGHT))
+    ]
+    for spread, minutes in ((1.6, 0.0), (2.9, 0.0), (3.1, 84.0)):
+        tracker = SleepTracker(Params(deep_steadiness=spread))
         tracker.add_many(records)
         summary = tracker.last_sleep
         assert summary is not None

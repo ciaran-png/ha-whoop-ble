@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0, 2026-12-25
+
+- A second night against the WHOOP app. The settings of the sleep estimate came from one night; on the next they agreed with the app on the four stages in 62 % of half minutes (71 % on the first) and called an hour too much of the night awake. Both nights' records and the app's timelines are in the repository, and the tests replay both.
+- The estimate, changed with both nights in view. Awake needs movement in seven of eleven half minutes, not six, and a turn of 0.15 g, not 0.10 g; or movement in five of them with the heart rate three tenths above the night's low. Deep sleep also needs a steady heart rate, second by second, and a body that has been still for three minutes longer. The four stages now agree with the app in 78 % and 71 % of half minutes on the two nights, asleep or awake in 91 % and 89 %. Nothing was held back to test it on.
+- A sleep that is over runs from one five-minute mark to another, as the app's do: the first after it began and the last before it ended. The first night now starts and ends on the app's minutes, and the second ends on the app's.
+- Sleep heart rate variability is taken over the last five minutes that are mostly deep sleep, where it was over all the deep sleep: 49.3 and 47.5 ms against the app's 49 and 46. Respiratory rate leaves REM out: 16.1 and 15.3 a minute against 16.1 and 15.0.
+- Four new sensors of the last sleep: time in bed, efficiency, restorative sleep (deep and REM together) and wake events. The app's own figures follow from its own stages the same way on both nights.
+- The first night's hours of sleep are 7.5 minutes under the app's, where they were 4 under; the second night's are 11 under, where they were 65 under. [docs/sleep-estimate.md](docs/sleep-estimate.md) has all of it, and what was tried and not taken.
+- Not estimated: sleep needed, sleep performance, sleep stress, recovery and strain, which the app gets from WHOOP's servers. The app's figures for both nights are in the fixtures.
+
 ## 0.3.2, 2026-12-24
 
 - Stored records through an ESPHome Bluetooth proxy. Run on a WHOOP 5.0, firmware `50.44.1.0`: the strap sends a batch of some sixty frames at once, and the proxy passed on a third of them. Such a batch was never acknowledged, so through a proxy no stored record arrived and nothing was filled in. Three changes. In standalone mode with the stored records read, the integration asks for a connection interval of 400 ms, at which most batches arrive whole. A batch that came up short is asked for again once the strap has stopped repeating its end marker, and the frames of its sendings are put together, since other frames were missing each time. A batch is acknowledged when as many different frames are in hand as its end marker announces; after eight sendings it is left for the next transfer.

@@ -1376,17 +1376,21 @@ async def test_a_night_of_records_gives_the_last_sleep(
 
     # Lying down for a quarter of an hour, then asleep for an hour and a half:
     # half an hour each of light, deep and light sleep.
-    assert state_of(hass, "sensor", "sleep_start") == moment(first + 13 * 60).isoformat(
+    assert state_of(hass, "sensor", "sleep_start") == moment(first + 15 * 60).isoformat(
         timespec="seconds"
     )
     assert state_of(hass, "sensor", "sleep_end") == moment(first + 105 * 60).isoformat(
         timespec="seconds"
     )
-    assert state_of(hass, "sensor", "sleep_duration") == "92"
-    assert state_of(hass, "sensor", "sleep_light") == "63"
-    assert state_of(hass, "sensor", "sleep_deep") == "29"
+    assert state_of(hass, "sensor", "sleep_duration") == "90"
+    assert state_of(hass, "sensor", "sleep_light") == "62"
+    assert state_of(hass, "sensor", "sleep_deep") == "28"
     assert state_of(hass, "sensor", "sleep_rem") == "0"
     assert state_of(hass, "sensor", "sleep_awake") == "0"
+    assert state_of(hass, "sensor", "sleep_time_in_bed") == "90"
+    assert state_of(hass, "sensor", "sleep_restorative") == "28"
+    assert float(state_of(hass, "sensor", "sleep_efficiency")) == 100.0
+    assert state_of(hass, "sensor", "sleep_wake_events") == "0"
     assert float(state_of(hass, "sensor", "resting_heart_rate")) == 58.0
     assert float(state_of(hass, "sensor", "sleep_hrv")) == pytest.approx(66.6, abs=0.5)
     assert float(state_of(hass, "sensor", "respiratory_rate")) == pytest.approx(
@@ -1411,9 +1415,10 @@ async def test_a_night_of_records_gives_the_last_sleep(
     await hass.async_block_till_done()
     kept = hass_storage[key]["data"]
     assert kept == coordinator.state.last_sleep.as_dict()
-    assert kept["start"] == first + 13 * 60
+    assert kept["start"] == first + 15 * 60
     assert kept["end"] == first + 105 * 60
-    assert kept["minutes"] == {"awake": 0.0, "light": 63.0, "deep": 29.0, "rem": 0.0}
+    assert kept["minutes"] == {"awake": 0.0, "light": 62.0, "deep": 28.0, "rem": 0.0}
+    assert kept["wake_events"] == 0
     assert "stages" not in kept
     assert coordinator.state.last_sleep.stages == ()
 

@@ -187,33 +187,50 @@ worked out from is: heart rate, beat intervals, movement and the direction of
 gravity, second by second. In standalone mode with the stored records read
 here, the integration makes its own estimate from them, in Home Assistant:
 a stage (awake, light, deep, REM) for every half minute of a sleep, and the
-figures of the night. That night, fed to it as a strap would send it:
+figures of the night. Two nights, fed to it as a strap would send them. Of
+the second, the records begin at 01:14, two hours into the sleep:
 
-| | Estimated here | WHOOP app |
-| --- | --- | --- |
-| Asleep | 01:07 to 07:57 | 01:10 to 07:55 |
-| Hours of sleep | 5 h 24 min | 5 h 28 min |
-| Awake, light, deep, REM | 85, 183, 54 and 88 min | 77, 189, 56 and 83 min |
-| Resting heart rate | 55 bpm | 54 bpm |
-| Heart rate variability | 45 ms | 49 ms |
-| Respiratory rate | 15.8 a minute | 16.1 a minute |
+| | Estimated here, first night | WHOOP app | Estimated here, second night | WHOOP app |
+| --- | --- | --- | --- | --- |
+| Asleep | 01:10 to 07:55 | 01:10 to 07:55 | from 01:15, to 08:55 | 23:10 to 08:55 |
+| Hours of sleep | 5 h 20 min | 5 h 28 min | 6 h 36 min from 01:15 | 6 h 48 min from 01:15 |
+| Awake, light, deep, REM | 84.5, 200.5, 36.5 and 83.5 min | 77, 189, 56 and 83 min | 63.5, 215.5, 36.5 and 144.5 min | 52.5, 229.5, 28.5 and 149.5 min from 01:15 |
+| Resting heart rate | 54.6 bpm | 54 bpm | 52.0 bpm from 01:15 | 54 bpm |
+| Heart rate variability | 49.3 ms | 49 ms | 47.5 ms | 46 ms |
+| Respiratory rate | 16.1 a minute | 16.1 a minute | 15.3 a minute | 15.0 a minute |
+| Efficiency | 79 % | 81 % | 86 % from 01:15 | 89 % |
+| Wake events | 12 | 12 | 13 from 01:15 | 23 |
 
-Half minute by half minute the four stages agree with the app's 71 % of the
-time, and asleep or awake 86 % of the time; the strap's own sleep state
-manages 70 % on the latter. Deep sleep is the weak part: found about half
-the time. The night's records and the app's timeline are in the repository,
-and the tests replay them. It is one night of one wearer, with nothing held
-back to test on: an estimate, and labelled as one. For scale, an Amazfit
-Helio Strap on the other wrist put the same night at 6 h 23 min of sleep.
+Half minute by half minute the four stages agree with the app's 78 % of the
+time on the first night and 71 % on the second, and asleep or awake 91 % and
+89 %. Deep sleep is the weak part: a third to a half of the app's is missed
+or put elsewhere. Both nights' records and the app's timelines are in the
+repository, and the tests replay them.
+
+They are two nights of one wearer, and the settings were chosen with both in
+view: an estimate, and labelled as one. The one test so far on a night the
+settings had not seen went less well. The settings of 0.3.2 came from the
+first night alone, and on the second they agreed with the app on the four
+stages 62 % of the time and called an hour too much of it awake. For scale,
+an Amazfit Helio Strap on the other wrist put the two nights at 6 h 23 min
+and 9 h 26 min of sleep, against the app's 5 h 28 min and 8 h 42 min.
 [docs/sleep-estimate.md](docs/sleep-estimate.md) has the method, the full
 comparison and what it does not show.
+
+What the app works out on WHOOP's servers is not estimated: sleep needed,
+sleep performance, sleep stress, recovery and strain. Three of the app's
+figures do follow from its own stages by plain arithmetic, on both nights:
+its efficiency is its hours of sleep over its time in bed, its restorative
+sleep is its deep and REM together, and its "hours vs. needed" is its hours
+of sleep over the sleep it says was needed.
 
 **Still open**
 
 1. More nights. The strap stays on the same wrist for about another week,
    through more nights and through workouts, strength sessions and runs, to
-   check the estimate against the app's figures with its thresholds as they
-   are now, and to see what the strap records during exercise.
+   check the estimate against the app's figures on nights its settings have
+   not seen, to look for how the app arrives at sleep needed, recovery and
+   strain, and to see what the strap records during exercise.
 2. Blood oxygen against another device.
 3. Reading the stored records from Home Assistant on a strap, see
    [How well is it tested?](#how-well-is-it-tested).
@@ -504,20 +521,20 @@ and stay while the strap is away and across restarts:
 | Entity | Type | Notes |
 | --- | --- | --- |
 | Sleep stage | Sensor | Awake, light, deep or REM, three and a half minutes back. Unknown outside a sleep |
-| Last sleep start | Sensor, time | When the wearer fell asleep |
-| Last sleep end | Sensor, time | The end of the last stretch asleep |
+| Last sleep start | Sensor, time | When the wearer fell asleep, on the five-minute mark after |
+| Last sleep end | Sensor, time | The end of the last stretch asleep, on the five-minute mark before |
 | Last sleep duration | Sensor, min | Light, deep and REM together |
 | Last sleep awake | Sensor, min | Between falling asleep and the end |
 | Last sleep light | Sensor, min | |
 | Last sleep deep | Sensor, min | |
 | Last sleep REM | Sensor, min | |
-| Last sleep time in bed | Sensor, min | From falling asleep to the end |
+| Last sleep time in bed | Sensor, min | From the start to the end |
 | Last sleep restorative | Sensor, min | Deep and REM together |
 | Last sleep efficiency | Sensor, % | The share of the time in bed spent asleep |
 | Last sleep wake events | Sensor | The stretches awake between falling asleep and the end |
 | Resting heart rate | Sensor, bpm | The median heart rate over the sleep |
-| Sleep heart rate variability | Sensor, ms | RMSSD over the deep sleep |
-| Respiratory rate | Sensor, breaths/min | From the rhythm of the beat intervals |
+| Sleep heart rate variability | Sensor, ms | RMSSD over the last five minutes of deep sleep |
+| Respiratory rate | Sensor, breaths/min | From the rhythm of the beat intervals in light and deep sleep |
 | Sleep blood oxygen | Sensor, % | The mean of the strap's readings during the sleep |
 | Sleep skin temperature | Sensor, °C | The mean during the sleep |
 
@@ -651,7 +668,7 @@ in pairing mode through an ESPHome proxy.
   records read here. They are what the strap decides by itself, not the
   sleep stages of the WHOOP app.
 - **Sleep stages and a night's figures are estimates made here.** They are
-  not the WHOOP app's, and have been compared with it on one night. A sleep
+  not the WHOOP app's, and have been compared with it on two nights. A sleep
   that is going on is held in memory: restarting Home Assistant during it
   loses the part before the restart. Records the strap gave to the WHOOP
   app, because it was paired with the phone that night, never reach the

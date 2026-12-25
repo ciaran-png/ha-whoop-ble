@@ -1538,6 +1538,7 @@ def test_fixture_files() -> None:
         "whoop5_first_session.json",
         "whoop5_heart_rate_intervals.json",
         "whoop5_night.json",
+        "whoop5_night_2.json",
         "whoop5_night_records.json",
         "whoop5_powerpack_gatt.json",
         "whoop5_workout.json",

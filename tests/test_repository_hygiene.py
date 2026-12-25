@@ -80,6 +80,14 @@ FIXTURE_FIELDS = {
         "records",
         "app",
     },
+    "whoop5_night_2.json": {
+        "description",
+        "captured_date",
+        "first_second",
+        "columns",
+        "records",
+        "app",
+    },
     "whoop5_night_records.json": {"description", "captured_date", "frames"},
     "whoop5_first_session.json": {
         "description",
@@ -444,6 +452,7 @@ def test_fixtures_are_the_sanitized_captures() -> None:
         "whoop5_first_session.json",
         "whoop5_heart_rate_intervals.json",
         "whoop5_night.json",
+        "whoop5_night_2.json",
         "whoop5_night_records.json",
         "whoop5_powerpack_gatt.json",
         "whoop5_workout.json",
@@ -470,7 +479,11 @@ def test_fixture_fields(name: str) -> None:
         "whoop5_night_records.json",
         "whoop5_workout.json",
     }
-    assert fixture["captured_date"] == ("2026-12-24" if second_day else "2026-12-23")
+    # The second night's were written a day later.
+    expected = "2026-12-24" if second_day else "2026-12-23"
+    if name == "whoop5_night_2.json":
+        expected = "2026-12-25"
+    assert fixture["captured_date"] == expected
     # No name of a source file, no path, no count of what was left out.
     assert not {"source", "file", "path", "left_out"} & set(fixture)
     for frame in fixture.get("frames", []):
@@ -828,7 +841,7 @@ def test_audit_script_passes_on_the_fixtures_as_they_are(tmp_path: Path) -> None
     result = _run(script)
     assert result.returncode == 0, result.stderr
     # The twelve fixtures and the script itself.
-    assert "AUDIT PASSED: 13 files" in result.stdout
+    assert "AUDIT PASSED: 14 files" in result.stdout
 
 
 @pytest.mark.parametrize(
