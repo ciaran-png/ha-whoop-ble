@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 import datetime as dt
+import math
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -256,7 +257,12 @@ SENSORS: tuple[WhoopSensorDescription, ...] = (
     ),
     _night_sensor(
         "resting_heart_rate",
-        lambda night: night.resting_heart_rate,
+        # A whole number, rounded down, as the WHOOP app's appears to be.
+        lambda night: (
+            None
+            if night.resting_heart_rate is None
+            else math.floor(night.resting_heart_rate)
+        ),
         native_unit_of_measurement="bpm",
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,

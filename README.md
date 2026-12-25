@@ -192,20 +192,20 @@ the second, the records begin at 01:14, two hours into the sleep:
 
 | | Estimated here, first night | WHOOP app | Estimated here, second night | WHOOP app |
 | --- | --- | --- | --- | --- |
-| Asleep | 01:10 to 07:55 | 01:10 to 07:55 | from 01:15, to 08:55 | 23:10 to 08:55 |
-| Hours of sleep | 5 h 20 min | 5 h 28 min | 6 h 36 min from 01:15 | 6 h 48 min from 01:15 |
-| Awake, light, deep, REM | 84.5, 200.5, 36.5 and 83.5 min | 77, 189, 56 and 83 min | 63.5, 215.5, 36.5 and 144.5 min | 52.5, 229.5, 28.5 and 149.5 min from 01:15 |
-| Resting heart rate | 54.6 bpm | 54 bpm | 52.0 bpm from 01:15 | 54 bpm |
-| Heart rate variability | 49.3 ms | 49 ms | 47.5 ms | 46 ms |
+| Asleep | 01:10 to 07:55 | 01:10 to 07:55 | from 01:14, to 08:55 | 23:10 to 08:55 |
+| Hours of sleep | 5 h 20 min | 5 h 28 min | 6 h 38 min from 01:14 | 6 h 48 min from 01:14 |
+| Awake, light, deep, REM | 84.5, 202, 35 and 83.5 min | 77, 189, 56 and 83 min | 63.5, 229.5, 23.5 and 144.5 min | 52.5, 230.5, 28.5 and 149.5 min from 01:14 |
+| Resting heart rate | 54 bpm | 54 bpm | 52 bpm from 01:14 | 54 bpm |
+| Heart rate variability | 49.3 ms | 49 ms | 45.6 ms | 46 ms |
 | Respiratory rate | 16.1 a minute | 16.1 a minute | 15.3 a minute | 15.0 a minute |
-| Efficiency | 79 % | 81 % | 86 % from 01:15 | 89 % |
-| Wake events | 12 | 12 | 13 from 01:15 | 23 |
+| Efficiency | 79 % | 81 % | 86 % from 01:14 | 89 % |
+| Wake events | 12 | 12 | 13 from 01:14 | 23 |
 
 Half minute by half minute the four stages agree with the app's 78 % of the
-time on the first night and 71 % on the second, and asleep or awake 91 % and
-89 %. Deep sleep is the weak part: a third to a half of the app's is missed
-or put elsewhere. Both nights' records and the app's timelines are in the
-repository, and the tests replay them.
+time on the first night and 74 % on the second, and asleep or awake 91 % and
+89 %. Deep sleep is the weak part: half of the app's is missed on the first
+night and a quarter on the second. Both nights' records and the app's
+timelines are in the repository, and the tests replay them.
 
 They are two nights of one wearer, and the settings were chosen with both in
 view: an estimate, and labelled as one. The one test so far on a night the
@@ -532,7 +532,7 @@ and stay while the strap is away and across restarts:
 | Last sleep restorative | Sensor, min | Deep and REM together |
 | Last sleep efficiency | Sensor, % | The share of the time in bed spent asleep |
 | Last sleep wake events | Sensor | The stretches awake between falling asleep and the end |
-| Resting heart rate | Sensor, bpm | The median heart rate over the sleep |
+| Resting heart rate | Sensor, bpm | The median heart rate over the sleep, rounded down |
 | Sleep heart rate variability | Sensor, ms | RMSSD over the last five minutes of deep sleep |
 | Respiratory rate | Sensor, breaths/min | From the rhythm of the beat intervals in light and deep sleep |
 | Sleep blood oxygen | Sensor, % | The mean of the strap's readings during the sleep |

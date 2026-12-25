@@ -35,7 +35,8 @@ ends at the last stretch that is not awake.
 Once the sleep is over, its start and end are moved inwards to the nearest
 five-minute mark: the first mark after it began and the last before it
 ended. The WHOOP app gives a sleep from one five-minute mark to another, on
-all four ends of the two nights checked.
+all four ends of the two nights checked. A start that was not seen, because
+the records begin in the middle of a sleep, stays where the records begin.
 
 ## How a stage is given
 
@@ -49,9 +50,12 @@ Each 30-second stretch is judged over the five stretches either side of it:
   is at least twice their RMSSD), the heart rate is a tenth above the night's
   low, and sleep began at least 45 minutes ago.
 - **Deep:** nothing moved in the whole window nor in the three minutes before
-  it, the beat-to-beat swings lead (the same ratio is at most 1.5), and the
-  heart rate is steady: second by second it spreads no wider than 1.6 beats a
-  minute over the two stretches either side.
+  it, the beat-to-beat swings lead (the same ratio is at most 1.5), the heart
+  rate is steady (second by second it spreads no wider than 1.6 beats a
+  minute over the two stretches either side), and the skin is at least
+  0.08 °C warmer than ten minutes before: going into deep sleep the body
+  sheds heat through the hands, and the wrist warms. Where a skin
+  temperature is missing, this is not asked.
 - **Light:** everything else.
 
 A majority vote over two stretches either side then removes flicker.
@@ -60,7 +64,7 @@ A majority vote over two stretches either side then removes flicker.
 
 | Figure | How |
 | --- | --- |
-| Resting heart rate | The median heart rate over the sleep |
+| Resting heart rate | The median heart rate over the sleep. The sensor gives the whole number below it: over the app's own sleep the median is 54.8 on both nights, and the app shows 54 |
 | Heart rate variability | RMSSD of the beat intervals over the last five minutes that are mostly deep sleep, counting the sleep in fives from its start. With no such five minutes: over all the deep sleep, or over all the sleep when there are under five minutes of deep sleep |
 | Respiratory rate | The heart speeds up breathing in and slows breathing out. For every five minutes that lie wholly in light or deep sleep, the strongest rhythm of the beat intervals between 9 and 24 a minute is taken; the figure is the median of those. With under three such stretches, all the sleep is used |
 | Blood oxygen, skin temperature | The mean of what the strap recorded during the sleep |
@@ -97,26 +101,26 @@ and check what follows (`tests/test_sleep.py`).
   lost before they could be saved. Where the app's figure is for the whole
   night and the estimate's is not, the table says so.
 
-| | Estimate, first night | WHOOP app | Estimate, second night from 01:15 | WHOOP app |
+| | Estimate, first night | WHOOP app | Estimate, second night from 01:14 | WHOOP app |
 | --- | ---: | ---: | ---: | ---: |
 | Sleep start | 01:10 | 01:10 | records begin 01:14 | 23:10 |
 | Sleep end | 07:55 | 07:55 | 08:55 | 08:55 |
-| Time in bed | 6 h 45 min | 6 h 45 min | 7 h 40 min | 9 h 45 min, whole night |
-| Hours of sleep | 5 h 20 min | 5 h 28 min | 6 h 36 min | 6 h 48 min from 01:15 |
-| Awake | 84.5 min | 77 min | 63.5 min | 52.5 min from 01:15 |
-| Light | 200.5 min | 189 min | 215.5 min | 229.5 min from 01:15 |
-| Deep | 36.5 min | 56 min | 36.5 min | 28.5 min from 01:15 |
-| REM | 83.5 min | 83 min | 144.5 min | 149.5 min from 01:15 |
+| Time in bed | 6 h 45 min | 6 h 45 min | 7 h 41 min | 9 h 45 min, whole night |
+| Hours of sleep | 5 h 20 min | 5 h 28 min | 6 h 38 min | 6 h 48 min from 01:14 |
+| Awake | 84.5 min | 77 min | 63.5 min | 52.5 min from 01:14 |
+| Light | 202 min | 189 min | 229.5 min | 230.5 min from 01:14 |
+| Deep | 35 min | 56 min | 23.5 min | 28.5 min from 01:14 |
+| REM | 83.5 min | 83 min | 144.5 min | 149.5 min from 01:14 |
 | Resting heart rate | 54.6 bpm | 54 bpm | 52.0 bpm | 54 bpm, whole night |
-| Heart rate variability | 49.3 ms | 49 ms | 47.5 ms | 46 ms |
+| Heart rate variability | 49.3 ms | 49 ms | 45.6 ms | 46 ms |
 | Respiratory rate | 16.1 a minute | 16.1 a minute | 15.3 a minute | 15.0 a minute |
 | Blood oxygen | 95.0 % | not shown | 95.7 % | not shown |
 | Skin temperature | 34.86 °C | not shown | 33.56 °C | not shown |
 | Efficiency | 79 % | 81 % | 86 % | 89 %, whole night |
-| Restorative sleep | 2 h 0 min | 2 h 19 min | 3 h 1 min | 2 h 58 min from 01:15 |
+| Restorative sleep | 1 h 58 min | 2 h 19 min | 2 h 48 min | 2 h 58 min from 01:14 |
 | Wake events | 12 | 12 | 13 | 23, whole night |
 
-The app's figures "from 01:15" are counted from its stage timeline; the
+The app's figures "from 01:14" are counted from its stage timeline; the
 others are the ones it shows. The second night's resting heart rate is low
 because the missing two hours are the ones with the highest heart rate: with
 the app's own stages and a recording of the heart rate for all of that night,
@@ -145,9 +149,9 @@ night: the 922 from the first record on.
 
 | | First night | Second night |
 | --- | ---: | ---: |
-| The four stages agree | **77.5 %** | **71.4 %** |
-| Cohen's kappa | 0.67 | 0.56 |
-| Asleep or awake agrees | **90.7 %** | **88.9 %** |
+| The four stages agree | **77.9 %** | **73.5 %** |
+| Cohen's kappa | 0.67 | 0.58 |
+| Asleep or awake agrees | **90.7 %** | **89.2 %** |
 
 On the first night, calling every stretch light would agree in 46.7 %, and
 the strap's own sleep state, read as asleep while it says `sleep`, agrees on
@@ -158,7 +162,7 @@ Rows are the app's stages, columns the estimate's. First night:
 | | Awake | Light | Deep | REM |
 | --- | ---: | ---: | ---: | ---: |
 | **Awake** | 121 | 18 | 0 | 9 |
-| **Light** | 18 | 318 | 16 | 26 |
+| **Light** | 18 | 321 | 13 | 26 |
 | **Deep** | 0 | 58 | 57 | 0 |
 | **REM** | 30 | 7 | 0 | 132 |
 
@@ -167,15 +171,15 @@ Second night:
 | | Awake | Light | Deep | REM |
 | --- | ---: | ---: | ---: | ---: |
 | **Awake** | 66 | 29 | 0 | 10 |
-| **Light** | 27 | 337 | 28 | 69 |
-| **Deep** | 0 | 12 | 45 | 0 |
+| **Light** | 25 | 361 | 6 | 69 |
+| **Deep** | 0 | 16 | 41 | 0 |
 | **REM** | 36 | 53 | 0 | 210 |
 
 | Stage | Of the app's stretches, found (first, second night) | Of the estimate's stretches, the app's (first, second night) |
 | --- | ---: | ---: |
-| Awake | 82 %, 63 % | 72 %, 51 % |
-| Light | 84 %, 73 % | 79 %, 78 % |
-| Deep | 50 %, 79 % | 78 %, 62 % |
+| Awake | 82 %, 63 % | 72 %, 52 % |
+| Light | 85 %, 78 % | 79 %, 79 % |
+| Deep | 50 %, 72 % | 81 %, 87 % |
 | REM | 78 %, 70 % | 79 %, 73 % |
 
 ### What the second night changed
@@ -199,10 +203,12 @@ nights in view:
   with it: the app's awake stretches that were missed had the heart rate a
   quarter or more above the night's low, the sleep wrongly called awake did
   not.
-- Deep sleep also needs a steady heart rate, and a body that has been still
-  for three minutes longer. Its ratio may be a little higher than before,
-  1.5 against 1.35. Where the estimate's deep sleep was light in the app, the
-  stillness was younger, on both nights.
+- Deep sleep also needs a steady heart rate, a body that has been still for
+  three minutes longer, and a wrist that has warmed over the ten minutes
+  before. Its ratio may be a little higher than before, 1.5 against 1.35.
+  Where the estimate's deep sleep was light in the app, the stillness was
+  younger on both nights, and towards the morning of the second night the
+  skin was not warming.
 - A sleep runs from one five-minute mark to another, as the app's do.
 - Heart rate variability is taken over the last five minutes that are mostly
   deep sleep, not over all the deep sleep. WHOOP describes its own figure as
@@ -249,42 +255,43 @@ The minutes of a stage can land near the app's while the stage sits in the
 wrong place, and the other way round. On the first night REM is within a
 minute of the app's total, and a fifth of it is where the app has something
 else. Deep sleep is the reverse: what is called deep is mostly the app's
-deep (78 % and 62 %), and a third of the app's is missed on the first night.
+deep (81 % and 87 %), and half of the app's is missed on the first night.
 The totals move a lot with the thresholds; the agreement moves less.
 
 ## The thresholds
 
-Eighteen. Eleven are round values from what is known of sleep or from
-looking at the first night; seven (the four for awake and the three for deep
-sleep) were picked with both nights in view. Each is varied below: the
-agreement on the four stages, first night and second night, with the
-threshold a fifth lower and a fifth higher (whole numbers: one lower, one
-higher), everything else unchanged. With all at their values: 77.5 % and
-71.4 %.
+Twenty. Ten are round values from what is known of sleep or from looking at
+the first night; ten (the four for awake and the six for deep sleep) were
+picked with both nights in view. Each is varied below: the agreement on the
+four stages, first night and second night, with the threshold a fifth lower
+and a fifth higher (whole numbers: one lower, one higher), everything else
+unchanged. With all at their values: 77.9 % and 73.5 %.
 
 | Threshold | Value | A fifth lower | A fifth higher |
 | --- | ---: | --- | --- |
-| Movement that marks a stretch as moved | 0.05 g | 76.4 % and 70.1 % | 79.9 % and 72.6 % |
-| Swing of gravity that counts as turning over | 0.15 g | 76.7 % and 70.8 % | 77.4 % and 71.5 % |
-| Stretches either side that a stretch is judged over | 5 | 75.1 % and 70.5 % | 77.9 % and 71.0 % |
-| Share of moved stretches that makes one awake | 0.6 | 75.3 % and 67.1 % | 77.6 % and 74.2 % |
-| Smaller share that does with the heart rate up | 0.45 | 75.3 % and 70.6 % | 77.4 % and 71.4 % |
-| Heart rate above the night's low for that | 0.30 | 76.9 % and 72.2 % | 79.8 % and 70.8 % |
-| Ratio at or above which the heart is unsettled (REM) | 2.0 | 73.3 % and 69.8 % | 75.3 % and 69.7 % |
-| Heart rate above the night's low for REM | 0.10 | 76.7 % and 70.2 % | 78.3 % and 70.4 % |
-| Minutes of sleep before REM is looked for | 45 | 77.5 % and 70.2 % | 77.5 % and 73.0 % |
-| Ratio at or below which a still window can be deep | 1.5 | 74.3 % and 71.4 % | unchanged |
-| Spread of the heart rate at or below which it is deep | 1.6 bpm | 74.2 % and 71.4 % | 77.7 % and 70.0 % |
-| Stretches either side that the spread is taken over | 2 | 77.4 % and 71.0 % | 77.7 % and 71.4 % |
-| Still stretches before the window that deep sleep needs | 6 | 77.3 % and 71.0 % | 77.9 % and 71.4 % |
-| Stretches either side of the vote | 2 | 76.7 % and 69.7 % | 78.1 % and 72.3 % |
+| Movement that marks a stretch as moved | 0.05 g | 76.4 % and 72.2 % | 80.2 % and 74.7 % |
+| Swing of gravity that counts as turning over | 0.15 g | 77.0 % and 73.0 % | 77.8 % and 73.6 % |
+| Stretches either side that a stretch is judged over | 5 | 75.7 % and 72.8 % | 77.9 % and 73.1 % |
+| Share of moved stretches that makes one awake | 0.6 | 75.7 % and 69.3 % | 77.9 % and 76.4 % |
+| Smaller share that does with the heart rate up | 0.45 | 75.7 % and 72.8 % | 77.8 % and 73.5 % |
+| Heart rate above the night's low for that | 0.30 | 77.3 % and 74.4 % | 80.1 % and 73.0 % |
+| Ratio at or above which the heart is unsettled (REM) | 2.0 | 73.7 % and 72.0 % | 75.7 % and 71.9 % |
+| Heart rate above the night's low for REM | 0.10 | 77.0 % and 72.3 % | 78.6 % and 72.6 % |
+| Minutes of sleep before REM is looked for | 45 | 77.9 % and 72.3 % | 77.9 % and 75.2 % |
+| Ratio at or below which a still window can be deep | 1.5 | 74.3 % and 73.5 % | unchanged |
+| Spread of the heart rate at or below which it is deep | 1.6 bpm | 74.6 % and 73.5 % | 78.0 % and 72.1 % |
+| Stretches either side that the spread is taken over | 2 | 77.8 % and 73.2 % | 78.0 % and 73.5 % |
+| Still stretches before the window that deep sleep needs | 6 | 77.8 % and 73.2 % | 77.9 % and 73.5 % |
+| Warming of the skin that deep sleep needs | 0.08 °C | 77.9 % and 73.6 % | 77.8 % and 73.5 % |
+| Stretches over which it must have warmed | 20 | 77.9 % and 73.6 % | unchanged |
+| Stretches either side of the vote | 2 | 77.0 % and 71.9 % | 78.1 % and 74.5 % |
 | Minutes without movement that start the sleep | 5 | unchanged | unchanged |
-| Drop of the heart rate that starts the sleep | 0.10 | unchanged | 76.3 % and 71.4 % |
+| Drop of the heart rate that starts the sleep | 0.10 | unchanged | 76.7 % and 73.5 % |
 | Minutes of `wake` that close a period | 20 | unchanged | unchanged |
 | Minutes of `sleep` below which a period is ignored | 20 | unchanged | unchanged |
 
-Agreement stays between 73 % and 80 % on the first night and between 67 %
-and 74 % on the second: the values sit on a plateau, and several neighbours
+Agreement stays between 74 % and 80 % on the first night and between 69 %
+and 76 % on the second: the values sit on a plateau, and several neighbours
 score a point or two higher on one night or the other.
 
 ## The figures, by other definitions
@@ -295,20 +302,19 @@ app's.
 | Definition | First night | Second night |
 | --- | ---: | ---: |
 | Heart rate variability, in the app | 49 ms | 46 ms |
-| RMSSD over the last five minutes that are mostly deep sleep (**used**) | 49.3 ms | 47.5 ms |
+| RMSSD over the last five minutes that are mostly deep sleep (**used**) | 49.3 ms | 45.6 ms |
 | RMSSD over all the sleep | 43.3 ms | 46.7 ms |
-| RMSSD over all the deep sleep (used until 0.3.2) | 45.6 ms | 43.8 ms |
-| RMSSD over the longest deep stretch | 51.1 ms | 44.4 ms |
+| RMSSD over all the deep sleep (used until 0.3.2) | 45.1 ms | 42.5 ms |
+| RMSSD over the longest deep stretch | 51.1 ms | 43.7 ms |
 | Median of five-minute windows in sleep | 45.1 ms | 46.8 ms |
 | Resting heart rate, in the app | 54 bpm | 54 bpm, whole night |
-| Median over the sleep (**used**) | 54.6 bpm | 52.0 bpm from 01:15 |
-| Mean over the sleep | 57.5 bpm | 53.3 bpm from 01:15 |
-| Mean over the deep sleep | 53.8 bpm | 49.8 bpm from 01:15 |
-| Lowest five-minute mean | 48.6 bpm | 45.7 bpm from 01:15 |
+| Median over the sleep (**used**) | 54.6 bpm | 52.0 bpm from 01:14 |
+| Mean over the sleep | 57.5 bpm | 53.3 bpm from 01:14 |
+| Mean over the deep sleep | 54.0 bpm | 49.0 bpm from 01:14 |
+| Lowest five-minute mean | 48.6 bpm | 45.7 bpm from 01:14 |
 
-Which five minutes of deep sleep are the last moves the figure by a
-millisecond or two: with the five minutes slid by one minute the second
-night gives 46.6 ms.
+Which five minutes are the last of the deep sleep moves the figure by a
+millisecond or two. With the app's own stages it is 49.3 ms and 47.5 ms.
 
 How stray beats are handled matters as much as the window. RMSSD over all the
 sleep is 43 ms and 47 ms when neighbouring intervals more than a fifth apart
@@ -320,19 +326,19 @@ dropped.
 They show that the strap's records are enough to place a sleep where the app
 places it, to tell asleep from awake in nine half minutes of ten, to find
 REM (a still body with the slow swings of the heart leading), and to come
-within a millisecond or two of the app's heart rate variability and a few
-tenths of its respiratory rate.
+within a millisecond of the app's heart rate variability and a few tenths
+of its respiratory rate.
 
 They do not show that any of this holds on another wearer, or on a night
 unlike these two.
 
-- Eighteen thresholds were looked at against 1,732 half minutes of two
-  nights of one wearer, seven of them chosen with both nights in view.
-  Nothing was held out. The one honest test so far, the first night's
-  settings on the second night, lost nine points.
-- Deep against light is the weak part. A third to a half of the app's deep
-  sleep is missed or misplaced, and on the second night the app had most of
-  it before midnight and almost none towards morning.
+- Twenty thresholds were looked at against 1,732 half minutes of two nights
+  of one wearer, ten of them chosen with both nights in view. Nothing was
+  held out. The one honest test so far, the first night's settings on the
+  second night, lost nine points.
+- Deep against light is the weak part. Half of the app's deep sleep is
+  missed on the first night and a quarter on the second, where the app had
+  most of it before midnight and almost none towards morning.
 - Short stretches awake are missed where the app draws them, and the second
   night has eleven minutes too much awake.
 - The start of sleep depends on the heart rate coming down by a tenth, and
@@ -353,4 +359,10 @@ unlike these two.
 - What the app adds on its servers is not estimated here: sleep needed, sleep
   performance, sleep stress, recovery and strain. The app's figures for both
   nights are in the two files, for when there are enough nights to look for
-  how they are made.
+  how they are made. Two things show already. The second night's sleep
+  needed, 10 h 1 min, was given as a minimum of 7 h 50 min, 30 minutes for
+  recent strain and 1 h 41 min of sleep debt, and that debt is half of what
+  the first night fell short of its own 8 h 51 min (3 h 23 min). And the
+  second night's sleep performance, 85 %, is under both its hours against
+  needed (87 %) and its efficiency (89 %), so it is not an average of those
+  two.

@@ -39,7 +39,8 @@ An epoch, judged over ``window`` epochs either side
     dominate (the same ratio is at most ``deep_ratio``) and the heart rate is
     steady: second by second it spreads no wider than ``deep_steadiness``
     over ``steady_window`` epochs either side. Nothing moved in the
-    ``deep_settle`` epochs before the window either.
+    ``deep_settle`` epochs before the window either, and the skin has warmed
+    by ``deep_warming`` over the last ``warm_window`` epochs.
     light: everything else.
     A majority vote over ``smooth`` epochs either side removes flicker.
 
@@ -124,6 +125,10 @@ class Params:
     steady_window: int = 2
     # Epochs before the window in which nothing may have moved either.
     deep_settle: int = 6
+    # How much the skin must have warmed over ``warm_window`` epochs, in
+    # degrees Celsius: going into deep sleep the wrist warms.
+    deep_warming: float = 0.08
+    warm_window: int = 20
     # Epochs either side of the majority vote.
     smooth: int = 2
     # Minutes without an awake epoch that start the sleep...
@@ -606,7 +611,9 @@ class SleepTracker:
         origin = first + start
         # A sleep that is over is given from one five-minute mark to another:
         # the first after it began and the last before it ended.
-        lead = -origin % SNAP_EPOCHS
+        # A start that was not seen, because the records begin in the middle
+        # of the sleep, stays where the records begin.
+        lead = -origin % SNAP_EPOCHS if start else 0
         tail = (origin + end + 1) % SNAP_EPOCHS
         if complete and end + 1 - lead - tail >= SNAP_EPOCHS:
             epochs = epochs[lead : end + 1 - tail]
@@ -813,6 +820,10 @@ class SleepTracker:
         ]
         low = _percentile(heart, 0.10)
         latency = params.rem_latency_minutes * 60 / EPOCH_SECONDS
+        skin = [
+            e.skin_sum / e.skin_n if e is not None and e.skin_n else None
+            for e in epochs
+        ]
         raw: list[str | None] = []
         for position, epoch in enumerate(epochs):
             if epoch is None:
@@ -859,6 +870,17 @@ class SleepTracker:
                     max(0, position - params.window - params.deep_settle), position
                 )
             )
+            # ...and the wrist warms on the way in. Where a reading is missing
+            # there is nothing to go by, and this is not asked.
+            now = skin[position]
+            before = (
+                skin[position - params.warm_window]
+                if position >= params.warm_window
+                else None
+            )
+            warmed = (
+                now is None or before is None or now - before >= params.deep_warming
+            )
             if awake[position] or roused:
                 stage = AWAKE
             elif (
@@ -872,6 +894,7 @@ class SleepTracker:
                 stage = REM
             elif (
                 settled
+                and warmed
                 and ratio is not None
                 and ratio <= params.deep_ratio
                 and (spread := self._steadiness(epochs, position)) is not None

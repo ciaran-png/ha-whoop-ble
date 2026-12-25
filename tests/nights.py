@@ -44,6 +44,8 @@ class Phase:
     # The wearer turns over at the start of every minute.
     turning: bool = False
     skin: float = 34.5
+    # Degrees a minute by which the skin warms through the phase.
+    warming: float = 0.0
     # A blood oxygen reading in the first half minute of every twentieth.
     oxygen: int | None = None
 
@@ -72,8 +74,8 @@ def light(minutes: float, rest_state: str = "sleep") -> Phase:
 
 
 def deep(minutes: float) -> Phase:
-    """Return deep sleep."""
-    return Phase(minutes, "sleep", beat=1150, fast=60, slow=5, oxygen=95)
+    """Return deep sleep: a slow, even heart, and a wrist that warms."""
+    return Phase(minutes, "sleep", beat=1150, fast=60, slow=5, oxygen=95, warming=0.04)
 
 
 def rem(minutes: float) -> Phase:
@@ -93,7 +95,7 @@ def night(start: int, phases: list[Phase]) -> list[HistoryRecord]:
     # When the next beat falls, in seconds from the start.
     next_beat = 0.0
     for phase in phases:
-        for _ in range(round(phase.minutes * 60)):
+        for into in range(round(phase.minutes * 60)):
             elapsed = second - start
             beats: list[int] = []
             while next_beat < elapsed + 1:
@@ -123,7 +125,7 @@ def night(start: int, phases: list[Phase]) -> list[HistoryRecord]:
                     gravity_g=gravity,
                     steps=0,
                     activity="still",
-                    skin_temperature_c=phase.skin,
+                    skin_temperature_c=round(phase.skin + phase.warming * into / 60, 2),
                     rest_state=phase.rest_state,
                     blood_oxygen=phase.oxygen if measuring else None,
                 )
