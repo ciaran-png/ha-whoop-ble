@@ -70,6 +70,9 @@
       "sleep_duration": {
         "default": "mdi:sleep"
       },
+      "sleep_efficiency": {
+        "default": "mdi:percent-circle-outline"
+      },
       "sleep_end": {
         "default": "mdi:weather-sunset-up"
       },
@@ -82,6 +85,9 @@
       "sleep_rem": {
         "default": "mdi:sleep"
       },
+      "sleep_restorative": {
+        "default": "mdi:sleep"
+      },
       "sleep_stage": {
         "default": "mdi:sleep",
         "state": {
@@ -90,6 +96,12 @@
       },
       "sleep_start": {
         "default": "mdi:bed-clock"
+      },
+      "sleep_time_in_bed": {
+        "default": "mdi:bed-clock"
+      },
+      "sleep_wake_events": {
+        "default": "mdi:eye"
       },
       "steps": {
         "default": "mdi:shoe-print"

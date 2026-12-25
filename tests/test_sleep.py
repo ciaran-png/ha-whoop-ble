@@ -233,6 +233,27 @@ def test_real_night_minutes_of_each_stage(real: SleepSummary) -> None:
     assert abs(real.sleep_minutes - APP["hours_of_sleep_minutes"]) <= 4
 
 
+def test_real_night_figures_that_follow_from_the_stages(real: SleepSummary) -> None:
+    """The app: 6 h 45 min in bed, 81 % efficiency, 2 h 19 min restorative, 12 wake events.
+
+    Its own figures follow from its own stages the same way: 328 of 405
+    minutes is 81 %, and 56 and 83 minutes make 139.
+    """
+    assert (
+        round(100 * APP["hours_of_sleep_minutes"] / APP["time_in_bed_minutes"])
+        == (APP["efficiency_percent"])
+    )
+    assert APP["minutes"]["deep"] + APP["minutes"]["rem"] == APP["restorative_minutes"]
+    assert real.time_in_bed_minutes == 409.5
+    assert real.efficiency == pytest.approx(79.2, abs=0.05)
+    assert real.restorative_minutes == 141.5
+    assert real.wake_events == 13
+    assert abs(real.time_in_bed_minutes - APP["time_in_bed_minutes"]) <= 5
+    assert abs(real.efficiency - APP["efficiency_percent"]) < 2
+    assert abs(real.restorative_minutes - APP["restorative_minutes"]) <= 3
+    assert abs(real.wake_events - APP["wake_events"]) <= 1
+
+
 def test_real_night_numbers(real: SleepSummary) -> None:
     """The app: 54 bpm, 49 ms, 16.1 breaths a minute."""
     assert real.resting_heart_rate == pytest.approx(55.0, abs=0.05)
@@ -653,6 +674,7 @@ def test_a_summary_is_stored_without_its_epochs_and_read_back() -> None:
         "respiratory_rate",
         "blood_oxygen",
         "skin_temperature",
+        "wake_events",
     }
     assert SleepSummary.from_dict(stored) == replace(summary, stages=())
 

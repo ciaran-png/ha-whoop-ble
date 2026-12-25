@@ -1785,7 +1785,7 @@ def test_readme_entity_tables_list_what_each_setup_has() -> None:
         estimated,
         entities(DeviceKind.POWERPACK, False, False),
     ]
-    assert [len(table) for table in tables] == [6, 6, 7, 13, 3]
+    assert [len(table) for table in tables] == [6, 6, 7, 17, 3]
 
 
 def test_repository_address_that_leads_nowhere() -> None:

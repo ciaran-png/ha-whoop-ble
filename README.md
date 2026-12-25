@@ -511,6 +511,10 @@ and stay while the strap is away and across restarts:
 | Last sleep light | Sensor, min | |
 | Last sleep deep | Sensor, min | |
 | Last sleep REM | Sensor, min | |
+| Last sleep time in bed | Sensor, min | From falling asleep to the end |
+| Last sleep restorative | Sensor, min | Deep and REM together |
+| Last sleep efficiency | Sensor, % | The share of the time in bed spent asleep |
+| Last sleep wake events | Sensor | The stretches awake between falling asleep and the end |
 | Resting heart rate | Sensor, bpm | The median heart rate over the sleep |
 | Sleep heart rate variability | Sensor, ms | RMSSD over the deep sleep |
 | Respiratory rate | Sensor, breaths/min | From the rhythm of the beat intervals |

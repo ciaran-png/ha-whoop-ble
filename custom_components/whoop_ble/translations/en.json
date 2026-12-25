@@ -167,6 +167,9 @@
       "sleep_duration": {
         "name": "Last sleep duration"
       },
+      "sleep_efficiency": {
+        "name": "Last sleep efficiency"
+      },
       "sleep_end": {
         "name": "Last sleep end"
       },
@@ -178,6 +181,9 @@
       },
       "sleep_rem": {
         "name": "Last sleep REM"
+      },
+      "sleep_restorative": {
+        "name": "Last sleep restorative"
       },
       "sleep_skin_temperature": {
         "name": "Sleep skin temperature"
@@ -193,6 +199,12 @@
       },
       "sleep_start": {
         "name": "Last sleep start"
+      },
+      "sleep_time_in_bed": {
+        "name": "Last sleep time in bed"
+      },
+      "sleep_wake_events": {
+        "name": "Last sleep wake events"
       },
       "steps": {
         "name": "Steps"

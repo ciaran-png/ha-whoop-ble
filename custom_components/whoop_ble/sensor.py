@@ -229,6 +229,32 @@ SENSORS: tuple[WhoopSensorDescription, ...] = (
     _minutes("sleep_deep", DEEP),
     _minutes("sleep_rem", REM),
     _night_sensor(
+        "sleep_time_in_bed",
+        lambda night: round(night.time_in_bed_minutes),
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    _night_sensor(
+        "sleep_restorative",
+        lambda night: round(night.restorative_minutes),
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    _night_sensor(
+        "sleep_efficiency",
+        lambda night: night.efficiency,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+    ),
+    _night_sensor(
+        "sleep_wake_events",
+        lambda night: night.wake_events,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    _night_sensor(
         "resting_heart_rate",
         lambda night: night.resting_heart_rate,
         native_unit_of_measurement="bpm",

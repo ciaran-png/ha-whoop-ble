@@ -54,6 +54,10 @@ A majority vote over two stretches either side then removes flicker.
 | Heart rate variability | RMSSD of the beat intervals over the deep sleep, or over all the sleep when there are under five minutes of deep sleep |
 | Respiratory rate | The heart speeds up breathing in and slows breathing out. For every five minutes that lie wholly in sleep, the strongest rhythm of the beat intervals between 9 and 24 a minute is taken; the figure is the median of those |
 | Blood oxygen, skin temperature | The mean of what the strap recorded during the sleep |
+| Time in bed | From falling asleep to the end of the last stretch asleep |
+| Efficiency | The share of the time in bed spent asleep |
+| Restorative sleep | Deep and REM together |
+| Wake events | The unbroken stretches awake in between |
 
 ## In Home Assistant
 
@@ -91,6 +95,16 @@ the estimate two minutes at a time, as a strap would, and check what follows
 | Respiratory rate | 15.8 a minute | 16.1 a minute | -0.3 |
 | Blood oxygen | 95.0 % | not shown | |
 | Skin temperature | 34.87 °C | not shown | |
+| Time in bed | 6 h 50 min | 6 h 45 min | +5 min |
+| Efficiency | 79 % | 81 % | -2 |
+| Restorative sleep | 2 h 22 min | 2 h 19 min | +3 min |
+| Wake events | 13 | 12 | +1 |
+
+The last four follow from the stages by plain arithmetic, and the app's own
+figures follow from its own stages the same way: 5 h 28 min of 6 h 45 min is
+81 %, its 56 minutes of deep and 83 of REM make its 2 h 19 min, and its
+sleep screen draws twelve stretches awake. So these are as close to the
+app's as the stages are.
 
 The app's timeline was read off its sleep screen, to about three quarters of
 a minute.

@@ -45,11 +45,15 @@ The numbers of a night
     a minute.
     Blood oxygen and skin temperature: the mean of what the strap recorded
     during the sleep.
+    Time in bed runs from falling asleep to the end; efficiency is the share
+    of it spent asleep; restorative sleep is deep and REM together; a wake
+    event is one unbroken stretch awake in between.
 """
 
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from itertools import groupby
 import math
 from typing import Any
 
@@ -173,6 +177,8 @@ class SleepSummary:
     skin_temperature: float | None
     # (epoch start, stage) for every epoch of the period, None where missing.
     stages: tuple[tuple[int, str | None], ...] = ()
+    # The stretches awake between falling asleep and the end.
+    wake_events: int | None = None
 
     @property
     def time_in_bed_minutes(self) -> float:
@@ -183,6 +189,17 @@ class SleepSummary:
     def sleep_minutes(self) -> float:
         """Return the minutes of the period spent asleep."""
         return sum(self.minutes[stage] for stage in (LIGHT, DEEP, REM))
+
+    @property
+    def restorative_minutes(self) -> float:
+        """Return the minutes of deep and REM sleep together."""
+        return self.minutes[DEEP] + self.minutes[REM]
+
+    @property
+    def efficiency(self) -> float | None:
+        """Return the share of the staged time spent asleep, in percent."""
+        staged = self.sleep_minutes + self.minutes[AWAKE]
+        return 100 * self.sleep_minutes / staged if staged > 0 else None
 
     def as_dict(self) -> dict[str, Any]:
         """Return the summary without its epochs, to be stored."""
@@ -196,6 +213,7 @@ class SleepSummary:
             "respiratory_rate": self.respiratory_rate,
             "blood_oxygen": self.blood_oxygen,
             "skin_temperature": self.skin_temperature,
+            "wake_events": self.wake_events,
         }
 
     @classmethod
@@ -232,6 +250,13 @@ class SleepSummary:
             respiratory_rate=number("respiratory_rate"),
             blood_oxygen=number("blood_oxygen"),
             skin_temperature=number("skin_temperature"),
+            wake_events=(
+                events
+                if isinstance(events := stored.get("wake_events"), int)
+                and not isinstance(events, bool)
+                and events >= 0
+                else None
+            ),
         )
 
 
@@ -607,6 +632,9 @@ class SleepTracker:
             stages=tuple(
                 ((origin + position) * EPOCH_SECONDS, stages[position])
                 for position in span
+            ),
+            wake_events=sum(
+                1 for stage, _run in groupby(stages[: end + 1]) if stage == AWAKE
             ),
         )
 
