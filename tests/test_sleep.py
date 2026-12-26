@@ -51,6 +51,9 @@ from .nights import (
 )
 from .sim import load_fixture, record_content
 
+# A night with a quarter of an hour on the feet in the middle of it.
+WOKEN_NIGHT = [*FULL_NIGHT[:8], up_and_about(15), *FULL_NIGHT[8:]]
+
 # On a boundary of ten minutes, so that the phases start on whole epochs.
 START = 1_800_000_000 - 1_800_000_000 % 600
 # How the records reach the tracker: two minutes' worth at a time.
@@ -697,6 +700,39 @@ def test_memory_is_bounded() -> None:
     assert summary is not None
     assert summary.start == START + 2 * 86400 + 45 * 60
     assert summary.minutes == {AWAKE: 9.5, LIGHT: 198.0, DEEP: 81.0, REM: 101.5}
+
+
+@pytest.mark.parametrize("nap", [FULL_NIGHT, WOKEN_NIGHT])
+def test_a_sleep_does_not_shrink_as_its_beginning_is_forgotten(
+    nap: list[Phase],
+) -> None:
+    """A day and a half after it began, the memory lets go of its first part."""
+    tracker = SleepTracker()
+    records = night(START, [*nap, up_and_about(36 * 60)])
+    seen: list[SleepSummary | None] = []
+    for first in range(0, len(records), 600):
+        tracker.add_many(records[first : first + 600])
+        summary = tracker.last_sleep
+        if not seen or summary != seen[-1]:
+            seen.append(summary)
+    # Nothing, the night, and nothing again once part of it is gone.
+    assert [summary is None for summary in seen] == [True, False, True]
+
+
+def test_a_strap_taken_off_on_waking_up_ends_the_sleep() -> None:
+    """Off the wrist a strap stores no records: none will say ``wake``."""
+    records = night(START, FULL_NIGHT[:-1])
+    tracker = SleepTracker()
+    tracker.add_many(records)
+    woke = records[-1].timestamp
+    tracker.nothing_until(woke + 19 * 60)
+    assert tracker.last_sleep is None
+    assert tracker.current_stage is not None
+    tracker.nothing_until(woke + 22 * 60)
+    assert tracker.current_stage is None
+    summary = tracker.last_sleep
+    assert summary is not None
+    assert minute_of(summary.end) == FULL_NIGHT_UP_AFTER
 
 
 # --- What there is not enough for --------------------------------------------

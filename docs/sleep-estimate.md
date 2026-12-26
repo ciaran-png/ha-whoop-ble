@@ -25,7 +25,8 @@ The strap's own sleep state is the gate. A sleep period opens when the state
 first says `sleep`, and reaches back to where the state left `wake` before
 that: on the first night checked, the strap said `sleep` 43 minutes after the
 app's sleep start. The period stays open through `up` and `still`. It closes once
-the state has said `wake`, or records have been missing, for 20 minutes.
+the state has said `wake`, or records have been missing, for 20 minutes: a
+strap that is taken off on waking up stores none.
 
 Inside the period, sleep starts at the first five minutes without movement in
 which the heart rate has come down by a tenth from where it was when the
@@ -82,7 +83,7 @@ A majority vote over two stretches either side then removes flicker.
   asleep it reads awake.
 - **The last sleep** (start, end, duration, minutes of each stage, and the
   figures above) appears once the period has closed: 20 minutes after the
-  strap's state went to `wake`. It stays until the next sleep ends, is kept
+  strap's state went to `wake`, or after it was taken off. It stays until the next sleep ends, is kept
   in Home Assistant's storage across restarts, and is removed with the strap.
 - A sleep of under 20 minutes is not reported.
 

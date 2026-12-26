@@ -97,7 +97,7 @@ STAGES = (AWAKE, LIGHT, DEEP, REM)
 
 @dataclass(frozen=True, slots=True)
 class Params:
-    """The free parameters. See the module docstring and REPORT.md."""
+    """The free parameters. See the module and docs/sleep-estimate.md."""
 
     # An epoch counts as moved above this peak movement, in g.
     move_g: float = 0.05
@@ -393,6 +393,10 @@ class SleepTracker:
         self._block_intervals: dict[int, list[int]] = {}
         self._breaths: dict[int, float] = {}
         self._closed_at: int | None = None
+        # The newest epoch that had to go to keep the memory bounded.
+        self._dropped = -1
+        # The epoch up to which the strap has nothing more to send.
+        self._nothing_until = -1
         self._cache: tuple[int, list[SleepSummary]] | None = None
         self._version = 0
 
@@ -470,6 +474,17 @@ class SleepTracker:
         self._closed_at = self._newest
         self._version += 1
 
+    def nothing_until(self, timestamp: int) -> None:
+        """Note that the strap has sent all it has recorded up to ``timestamp``.
+
+        Off the wrist it stores no records. One taken off on waking up would
+        otherwise leave the sleep open until it is worn again.
+        """
+        index = timestamp // EPOCH_SECONDS
+        if index > self._nothing_until:
+            self._nothing_until = index
+            self._version += 1
+
     def _close_blocks(self, current: int | None) -> None:
         for block in [
             b for b in self._block_intervals if current is None or b < current
@@ -487,6 +502,7 @@ class SleepTracker:
         horizon = self._newest - MAX_EPOCHS
         for index in [i for i in self._epochs if i <= horizon]:
             del self._epochs[index]
+            self._dropped = max(self._dropped, index)
         for block in [b for b in self._breaths if b * BREATH_BLOCK_EPOCHS <= horizon]:
             del self._breaths[block]
 
@@ -559,6 +575,13 @@ class SleepTracker:
             nonlocal opened, sleep_epochs
             if (
                 opened is not None
+                # The beginning of one that starts where the memory does is
+                # gone: what is left would read as a shorter sleep each time.
+                and not (
+                    complete
+                    and self._dropped >= 0
+                    and opened - self._dropped <= end_gap
+                )
                 and sleep_epochs * EPOCH_SECONDS >= params.min_sleep_minutes * 60
             ):
                 periods.append((opened, last_sleep, complete))
@@ -589,7 +612,9 @@ class SleepTracker:
                     sleep_epochs += 1
             previous = index
         if opened is not None:
-            ended = self._closed_at is not None and self._closed_at >= last_sleep
+            ended = (
+                self._closed_at is not None and self._closed_at >= last_sleep
+            ) or self._nothing_until - self._newest > end_gap
             close(ended)
         return periods
 
