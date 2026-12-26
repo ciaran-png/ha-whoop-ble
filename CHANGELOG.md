@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.1, 2026-12-26
+
+- The last sleep no longer gets shorter a day and a half after it began. Its first records had left memory by then and the sleep was worked out again from what was left: in the test night 380 minutes of sleep fell to 350, 303, 243 and 183 over the next hours, and the shorter value was saved. It happened when no newer sleep had ended by then, as after a night without the strap. A sleep with a stretch of missing records or of waking in it is covered too.
+- A sleep ends when the strap is taken off on waking. A strap stores nothing off the wrist, so the sleep stayed open and Sleep stage kept its last value until the strap was worn again. It now ends after twenty minutes without records.
+- The filled-in history shows no heart rate for a time in which the strap stored nothing, as off the wrist. Before, the last heart rate stood until the next record: 80 bpm for four hours in the test. Heart rate reads unknown after ten seconds without a record, heart rate variability after ten minutes.
+- When reading the stored records stops before it has caught up (after fifteen minutes, or a batch that failed eight times), the sensors no longer show values that are hours old as the state of now: a record more than about twenty minutes old waits until the strap has caught up. With a very large backlog, or a link that keeps failing, those sensors read unknown until it has, where 0.4.0 showed the old values.
+- Sleep stage reads unknown when a strap comes back, until its records are read. Before, it showed for a moment the stage from before the strap left. An expired blood oxygen reading no longer appears for a moment when live heart rate is off.
+- README, setup text and protocol notes brought up to date with 0.4.0. The screenshots of the setup steps and the device pages are retaken: the standalone device page now shows the whole page, with the sensors 0.4.0 added.
+- Not changed: in the filled-in history, blood oxygen, activity, sleep state, skin temperature and steps still hold their last value through a stretch with no records.
+
+Tested by replay on Home Assistant 2026.10.4 and 2026.12.3. Not run on a strap.
+
 ## 0.4.0, 2026-12-25
 
 - A second night against the WHOOP app. The settings of the sleep estimate came from one night; on the next they agreed with the app on the four stages in 62 % of half minutes (71 % on the first) and called an hour too much of the night awake. Both nights' records and the app's timelines are in the repository, and the tests replay both.
