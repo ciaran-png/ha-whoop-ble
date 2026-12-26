@@ -654,6 +654,7 @@ What the records say is shown once per read, from the newest record: a strap
 that comes back after hours does not run the sensors through everything it
 stored. A read that stops with its newest record more than about twenty
 minutes old changes none of them: they wait until a later read has caught up.
+Only the figures of the last sleep, which are about the past, may change.
 
 If the strap refuses a command until the link is encrypted, Home Assistant
 asks its Bluetooth stack to pair with the strap, as it did with a WHOOP 5.0
