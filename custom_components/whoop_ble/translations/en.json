@@ -27,7 +27,7 @@
           "live_heart_rate": "Live heart rate"
         },
         "data_description": {
-          "stored_records": "The strap stores a record every second. Reading them here provides skin temperature, steps and activity. The strap discards what has been read, so those records never reach the WHOOP app. This cannot be undone.",
+          "stored_records": "The strap stores a record every second. Reading them here provides skin temperature, steps, activity, the strap's sleep state, blood oxygen and an estimate of sleep, and fills in the history of the time the strap was away. The strap discards what has been read, so those records never reach the WHOOP app. This cannot be undone.",
           "live_heart_rate": "Asks the strap for a heart rate reading every second while it is connected."
         }
       },
@@ -61,7 +61,7 @@
           "live_heart_rate": "Live heart rate"
         },
         "data_description": {
-          "stored_records": "The strap stores a record every second. Reading them here provides skin temperature, steps and activity. The strap discards what has been read, so those records never reach the WHOOP app. This cannot be undone.",
+          "stored_records": "The strap stores a record every second. Reading them here provides skin temperature, steps, activity, the strap's sleep state, blood oxygen and an estimate of sleep, and fills in the history of the time the strap was away. The strap discards what has been read, so those records never reach the WHOOP app. This cannot be undone.",
           "live_heart_rate": "Asks the strap for a heart rate reading every second while it is connected."
         }
       }

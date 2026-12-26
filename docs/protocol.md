@@ -6,7 +6,7 @@ talk over Bluetooth LE, and how sure it is of each part.
 - **Seen** means recorded from one retail WHOOP 5.0 (hardware `WG50_r45`,
   firmware `50.38.1.0` and, after it updated itself that evening,
   `50.44.1.0`) or one Wireless PowerPack (hardware revision `16`, firmware
-  `3.30.7.0`) on 2026-12-23. The sanitized recordings are in
+  `3.30.7.0`) between 2026-12-23 and 2026-12-25. The sanitized recordings are in
   `tests/fixtures/`.
 - **Unseen** means taken from protocol research and not yet recorded from a
   device.
@@ -213,7 +213,8 @@ events of number 14 and 11 charging events stamped 2026-10-03, before this
 strap was first set up, which came out of storage on 2026-12-23. This
 integration acts on a stored charging, wrist, PowerPack or tap event only
 when it is a few minutes old at most, and never on the copy of an event it
-has already acted on.
+has already acted on. Older charging, wrist and PowerPack events from a time
+the strap was away go into the history only.
 
 ## Stored records
 
@@ -428,8 +429,6 @@ rename it, reset sensors, or transfer firmware or certificates.
 - How well a night's sleep stages, heart rate variability, resting heart
   rate and respiratory rate, which the WHOOP app shows and the strap does not
   send, can be worked out from the records. The integration estimates them;
-  [sleep-estimate.md](sleep-estimate.md) has the one night it was checked
+  [sleep-estimate.md](sleep-estimate.md) has the two nights it was checked
   against.
-- Whether a strap that has been paired with a phone asks a second host for an
-  encrypted link before it accepts commands.
 - Everything about generation 4 and the WHOOP MG.

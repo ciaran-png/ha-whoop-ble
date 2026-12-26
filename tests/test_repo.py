@@ -1526,7 +1526,7 @@ def test_gitignore_keeps_the_fixtures() -> None:
 
 
 def test_fixture_files() -> None:
-    """Twelve sanitized recordings, each of them JSON that a test reads."""
+    """Thirteen sanitized files, each of them JSON that a test reads."""
     names = sorted(path.name for path in FIXTURES.iterdir())
     assert names == [
         "whoop5_app_session.json",

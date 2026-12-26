@@ -2090,9 +2090,10 @@ def test_texts_say_what_standalone_mode_means() -> None:
         stored = STRINGS[flow]["step"]["standalone"]["data_description"]
         assert stored[CONF_STORED_RECORDS] == (
             "The strap stores a record every second. Reading them here provides "
-            "skin temperature, steps and activity. The strap discards what has "
-            "been read, so those records never reach the WHOOP app. This cannot "
-            "be undone."
+            "skin temperature, steps, activity, the strap's sleep state, blood "
+            "oxygen and an estimate of sleep, and fills in the history of the "
+            "time the strap was away. The strap discards what has been read, so "
+            "those records never reach the WHOOP app. This cannot be undone."
         )
     assert STRINGS["selector"]["stored_records"]["options"] == {
         "keep": "Leave them on the strap",
