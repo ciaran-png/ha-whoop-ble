@@ -3450,6 +3450,36 @@ async def test_what_a_stopped_transfer_brought_is_shown_if_there_is_nothing_newe
     assert state_of(hass, "sensor", "steps") == "200"
 
 
+async def test_a_transfer_that_stops_hours_short_of_now_holds_the_stage_back(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    now = int(time.time())
+    first = now - 6 * 3600
+    first -= first % 600
+    # What arrives ends five hours ago, in the middle of deep sleep.
+    records = night(first, [lying_still(15), light(30), deep(30)])
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = in_batches(contents(records))
+    strap.hold_complete = True
+    with patch("custom_components.whoop_ble.coordinator.HISTORY_IDLE_TIMEOUT", 0.05):
+        coordinator = await start(reading_entry())
+        await wait_for(lambda: ABORT in strap.commands, timeout=60)
+        await settle(hass)
+    assert strap.batches == []
+    assert coordinator.sleep is not None
+    assert coordinator.sleep.current_stage == "deep"
+    assert state_of(hass, "sensor", "sleep_stage") == "unknown"
+
+    # The next transfer catches up: the wearer walks about.
+    strap.hold_complete = False
+    strap.batches = [Batch(TOKEN_B, [record_content(now - 1)])]
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    await settle(hass)
+    assert state_of(hass, "sensor", "sleep_stage") == "unknown"
+    assert state_of(hass, "sensor", "rest_state") == "wake"
+
+
 async def test_a_strap_that_is_back_does_not_show_the_stage_it_left_with(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:
