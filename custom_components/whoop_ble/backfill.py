@@ -40,7 +40,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
-from .const import BLOOD_OXYGEN_MAX_AGE, HRV_MAX_AGE
+from .const import BLOOD_OXYGEN_MAX_AGE, HEART_RATE_MAX_AGE, HRV_MAX_AGE
 from .protocol import HistoryRecord, RollingRmssd
 
 _LOGGER = logging.getLogger(__name__)
@@ -323,6 +323,8 @@ class Backfill:
                 if self._newest - timestamp <= REPEAT_WINDOW:
                     continue
                 self._close_all()
+            elif self._newest is not None:
+                self._close_gap(self._newest, timestamp)
             self._newest = timestamp
             self._take(record)
 
@@ -333,6 +335,24 @@ class Backfill:
             series.written = _NOTHING
         self._hrv.clear()
         self._oxygen = None
+
+    def _close_gap(self, last: int, following: int) -> None:
+        """End what no longer stood while the strap stored nothing.
+
+        Off the wrist a strap stores no records. The heart rate from before
+        that would otherwise stand in the history until it is worn again.
+        """
+        ends = {"heart_rate": last + int(HEART_RATE_MAX_AGE)}
+        if self._hrv.value is not None:
+            ends["hrv"] = max(last + 1, self._hrv_at + int(HRV_MAX_AGE))
+        for series in self._series:
+            end = ends.get(series.key)
+            if end is None or end >= following:
+                continue
+            self._write(series, series.close())
+            self._write(series, (None, end, end))
+            if series.key == "hrv":
+                self._hrv.clear()
 
     def _take(self, record: HistoryRecord) -> None:
         timestamp = record.timestamp

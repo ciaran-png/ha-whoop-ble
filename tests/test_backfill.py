@@ -34,6 +34,7 @@ from custom_components.whoop_ble.backfill import (
 from custom_components.whoop_ble.const import (
     BLOOD_OXYGEN_MAX_AGE,
     DOMAIN,
+    HEART_RATE_MAX_AGE,
     HISTORY_INTERVAL,
     HRV_MAX_AGE,
 )
@@ -191,6 +192,40 @@ def test_a_stretch_without_a_heart_rate_is_unknown() -> None:
         (None, first + 10),
         (66, first + 49),
     ]
+
+
+def test_a_stretch_without_records_is_unknown() -> None:
+    first = a_while_ago(6 * HOUR)
+    filled = filling()
+    # Off the wrist for four hours: the strap stores no records at all.
+    back = first + 4 * HOUR
+    filled.async_add_records(
+        [
+            *(
+                stored(first + second, heart_rate=80, intervals=(1000 + second % 7,))
+                for second in range(300)
+            ),
+            *(stored(back + second, heart_rate=65) for second in range(11)),
+        ]
+    )
+
+    last = first + 299
+    assert waiting(filled, "heart_rate") == [
+        (80, first + 9),
+        (None, last + HEART_RATE_MAX_AGE),
+        (65, back + 9),
+    ]
+    assert waiting(filled, "hrv")[-1] == (None, last + HRV_MAX_AGE)
+
+
+def test_a_second_without_a_record_changes_nothing() -> None:
+    first = a_while_ago()
+    filled = filling()
+    filled.async_add_records(
+        [stored(first + second) for second in range(61) if second % 9]
+    )
+
+    assert waiting(filled, "heart_rate") == [(60, first + 8)]
 
 
 def test_what_home_assistant_had_live_is_not_written_again() -> None:
@@ -922,8 +957,12 @@ async def test_with_a_live_heart_rate_only_the_time_without_it_is_filled(
     await settle(hass)
 
     rows = await kept(hass, sensor(hass, "heart_rate"))
-    # The ten minutes of before, once: the value did not change.
-    assert [row for row in rows if row[0] < now - 60] == [(first + 9, "88")]
+    # The ten minutes of before, once: the value did not change. Between them
+    # and now the strap stored nothing, and the heart rate is not known.
+    assert [row for row in rows if row[0] < now - 60] == [
+        (first + 9, "88"),
+        (first + 599 + HEART_RATE_MAX_AGE, STATE_UNKNOWN),
+    ]
     # Of now there is what the strap sent live, and nothing of the records.
     assert [state for at, state in rows if at >= now - 60 and state.isdigit()] == ["72"]
     assert len(strap.acknowledged) == 2

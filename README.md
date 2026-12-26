@@ -297,7 +297,7 @@ could not hear the strap. There is nothing to set up.
 
 | Entity | Filled in with |
 | --- | --- |
-| Heart rate | The mean of every ten seconds, wherever Home Assistant had no live heart rate of its own |
+| Heart rate | The mean of every ten seconds, wherever Home Assistant had no live heart rate of its own. Unknown where the strap stored nothing, as off the wrist |
 | Heart rate variability | The value every thirty seconds end with, by the same rule |
 | Skin temperature, steps, movement, blood oxygen | The value every minute ends with, when it changed |
 | Activity, sleep state | The value every ten seconds end with, when it changed |
