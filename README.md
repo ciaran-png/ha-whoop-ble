@@ -72,11 +72,11 @@ estimate of sleep this integration makes from it, are in
 
 All hardware results below come from one retail WHOOP 5.0 (hardware
 `WG50_r45`) and one Wireless PowerPack (hardware revision `16`, firmware
-`3.30.7.0`), on 2026-12-23 and 2026-12-24. The strap started the first day on
-firmware `50.38.1.0` and updated itself to `50.44.1.0` during the evening; what
-was run on which is said below. Only an ESPHome Bluetooth
-proxy (ESPHome 2026.7.3) was used; a Bluetooth adapter in the Home Assistant
-machine has not been tried.
+`3.30.7.0`), between 2026-12-23 and 2026-12-25. The strap started the first day
+on firmware `50.38.1.0` and updated itself to `50.44.1.0` during the evening;
+what was run on which is said below. Only an ESPHome Bluetooth proxy (ESPHome
+2026.7.3) was used; a Bluetooth adapter in the Home Assistant machine has not
+been tried.
 
 **Run on hardware, through Home Assistant 2026.10.4**
 
@@ -300,7 +300,7 @@ could not hear the strap. There is nothing to set up.
 | Entity | Filled in with |
 | --- | --- |
 | Heart rate | The mean of every ten seconds, wherever Home Assistant had no live heart rate of its own. Unknown where the strap stored nothing, as off the wrist |
-| Heart rate variability | The value every thirty seconds end with, by the same rule |
+| Heart rate variability | The value every thirty seconds end with, wherever Home Assistant had no live heart rate of its own. It stands for ten minutes after the last beat intervals, then reads unknown |
 | Skin temperature, steps, movement, blood oxygen | The value every minute ends with, when it changed |
 | Activity, sleep state | The value every ten seconds end with, when it changed |
 | On wrist, charging, PowerPack attached | What the last session left, then each change the strap stored as an event |
@@ -648,9 +648,12 @@ An acknowledgement is only sent for a batch that arrived whole, as many
 frames as its end marker announces, and has been taken in, with the token of
 that batch. One that came up short is asked for again, up to eight sendings in
 all, and put together from what each brought. A batch that was still not
-acknowledged is sent again by the strap the next time. What the records say is shown once per read, from the newest
-record: a strap that comes back after hours does not run the sensors through
-everything it stored.
+acknowledged is sent again by the strap the next time.
+
+What the records say is shown once per read, from the newest record: a strap
+that comes back after hours does not run the sensors through everything it
+stored. A read that stops with its newest record more than about twenty
+minutes old changes none of them: they wait until a later read has caught up.
 
 If the strap refuses a command until the link is encrypted, Home Assistant
 asks its Bluetooth stack to pair with the strap, as it did with a WHOOP 5.0
@@ -751,6 +754,10 @@ the author's own hardware. It contains no code, firmware or keys from WHOOP.
 - **Skin temperature, steps, activity, blood oxygen or the sleep sensors are
   missing.** They exist only in standalone mode with the stored records read,
   on a 5.0 or MG.
+- **The sensors of the stored records stay unknown.** After time away they
+  read unknown until Home Assistant has caught up with what the strap stored.
+  With a very large backlog, or a link that keeps failing, that can take many
+  reads. Up to 0.4.0 they showed old values in the meantime.
 - **Something else.** Download the diagnostics from the device page and open
   an [issue](https://github.com/ciaran-png/ha-whoop-ble/issues/new/choose).
   What the download holds, and what is taken out of it, is listed under
