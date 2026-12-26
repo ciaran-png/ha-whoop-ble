@@ -569,19 +569,18 @@ class SleepTracker:
         last_sleep = -1
         sleep_epochs = 0
         wake_since: int | None = None
-        previous: int | None = None
+        # The records before the first one kept here are gone. Until something
+        # below ends a period, one that opens is the rest of what they began.
+        cut = self._dropped >= 0
+        previous: int | None = self._dropped if cut else None
 
         def close(complete: bool) -> None:
             nonlocal opened, sleep_epochs
             if (
                 opened is not None
-                # The beginning of one that starts where the memory does is
-                # gone: what is left would read as a shorter sleep each time.
-                and not (
-                    complete
-                    and self._dropped >= 0
-                    and opened - self._dropped <= end_gap
-                )
+                # One whose beginning is gone would read as a shorter sleep
+                # each time.
+                and not (complete and cut)
                 and sleep_epochs * EPOCH_SECONDS >= params.min_sleep_minutes * 60
             ):
                 periods.append((opened, last_sleep, complete))
@@ -593,13 +592,15 @@ class SleepTracker:
             if previous is not None and index - previous > end_gap:
                 # Records were missing for too long: whatever was open ended.
                 close(True)
+                cut = False
                 run_start = None
                 wake_since = None
             if flag == "wake":
                 if wake_since is None:
                     wake_since = index
-                if opened is not None and index - wake_since >= end_gap:
+                if index - wake_since >= end_gap:
                     close(True)
+                    cut = False
                 run_start = None
             elif flag is not None:
                 wake_since = None

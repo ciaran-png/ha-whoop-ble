@@ -719,6 +719,55 @@ def test_a_sleep_does_not_shrink_as_its_beginning_is_forgotten(
     assert [summary is None for summary in seen] == [True, False, True]
 
 
+@pytest.mark.parametrize(
+    ("missing_before", "awake", "missing_after"),
+    [(0, 18, 12), (0, 19, 19), (19, 19, 19)],
+)
+def test_a_sleep_with_a_hole_in_it_does_not_shrink_either(
+    missing_before: int, awake: int, missing_after: int
+) -> None:
+    """Up, and without records, each for under twenty minutes: one sleep."""
+    before = FULL_NIGHT[:8]
+    hole = [
+        up_and_about(missing_before),
+        up_and_about(awake),
+        up_and_about(missing_after),
+    ]
+    records = night(START, [*before, *hole, *FULL_NIGHT[8:], up_and_about(36 * 60)])
+    first = START + round(sum(phase.minutes for phase in before) * 60)
+    back = first + 60 * missing_before
+    gone = back + 60 * awake
+    records = [
+        record
+        for record in records
+        if not first <= record.timestamp < back
+        and not gone <= record.timestamp < gone + 60 * missing_after
+    ]
+    tracker = SleepTracker()
+    seen: list[SleepSummary | None] = []
+    for position in range(0, len(records), 600):
+        tracker.add_many(records[position : position + 600])
+        summary = tracker.last_sleep
+        if not seen or summary != seen[-1]:
+            seen.append(summary)
+    assert [summary is None for summary in seen] == [True, False, True]
+
+
+def test_a_sleep_after_one_that_is_forgotten_stays_whole() -> None:
+    """Only the sleep whose beginning is gone goes, not the one after it."""
+    records = night(
+        START, [*FULL_NIGHT, up_and_about(30), *SHORT_NIGHT, up_and_about(37 * 60)]
+    )
+    tracker = SleepTracker()
+    seen: list[SleepSummary | None] = []
+    for position in range(0, len(records), 600):
+        tracker.add_many(records[position : position + 600])
+        summary = tracker.last_sleep
+        if not seen or summary != seen[-1]:
+            seen.append(summary)
+    assert [summary is None for summary in seen] == [True, False, False, True]
+
+
 def test_a_strap_taken_off_on_waking_up_ends_the_sleep() -> None:
     """Off the wrist a strap stores no records: none will say ``wake``."""
     records = night(START, FULL_NIGHT[:-1])
