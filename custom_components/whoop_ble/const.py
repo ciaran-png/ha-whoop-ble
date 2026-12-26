@@ -58,6 +58,10 @@ DOUBLE_TAP_MAX_AGE = 2 * HISTORY_INTERVAL + 30.0
 # A stored charging or wrist event still says something about now when it is
 # at most this old. The strap keeps events for months.
 STORED_EVENT_MAX_AGE = DOUBLE_TAP_MAX_AGE
+# Where a transfer stops before the strap has nothing left, what its newest
+# record says is shown as the state of now when it is at most this old: a
+# transfer may take a quarter of an hour. An older one waits for the rest.
+RECORD_MAX_AGE = HISTORY_MAX_DURATION + STORED_EVENT_MAX_AGE
 # Seconds after which a heart rate that has not been repeated is no longer
 # shown. The strap reports once a second, and stops while it charges.
 HEART_RATE_MAX_AGE = 10.0

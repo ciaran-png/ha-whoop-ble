@@ -22,6 +22,7 @@ RECORD_VALUES = (
     "movement",
     "rest_state",
     "blood_oxygen",
+    "sleep_stage",
 )
 
 

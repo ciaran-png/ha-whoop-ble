@@ -1503,6 +1503,25 @@ async def test_the_stage_of_a_sleep_that_is_going_on_is_shown(
     }
 
 
+async def test_a_strap_taken_off_on_waking_up_gives_the_last_sleep(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    first = now - 130 * 60
+    first -= first % 600
+    # Asleep until half an hour ago. Off the wrist since: no more records.
+    records = night(first, [lying_still(15), light(30), deep(30), light(20)])
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = in_batches(contents(records))
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+    await settle(hass)
+
+    assert state_of(hass, "sensor", "sleep_stage") == "unknown"
+    assert coordinator.state.last_sleep is not None
+    assert coordinator.state.last_sleep.end == first + 95 * 60
+
+
 async def test_a_few_minutes_of_records_are_no_sleep(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:
@@ -3374,6 +3393,86 @@ async def test_what_a_strap_showed_stays_aside_while_its_records_do_not_arrive(
     assert state_of(hass, "sensor", "steps") == str(coordinator.state.steps)
     assert coordinator.state.last_record == moment(now - 58)
     assert coordinator._held == {}
+
+
+async def test_a_transfer_that_stops_hours_short_of_now_shows_nothing(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    # Hours of records, of which the first quarter of an hour of reading
+    # brings the oldest part.
+    strap.batches = [
+        Batch(TOKEN_A, [record_content(now - 30_000, steps=100, oxygen=95)]),
+        Batch(TOKEN_B, [record_content(now - 20_000, steps=200)]),
+        Batch(TOKEN_C, [record_content(now - 10, steps=300)]),
+    ]
+
+    def _take_long(batch_token: bytes) -> None:
+        if batch_token == TOKEN_A:
+            clock.advance(HISTORY_MAX_DURATION + 1)
+
+    strap.on_acknowledge = _take_long
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: ABORT in strap.commands)
+    await settle(hass)
+    assert strap.acknowledged == [TOKEN_A, TOKEN_B]
+    assert state_of(hass, "sensor", "steps") == "unknown"
+    assert state_of(hass, "sensor", "heart_rate") == "unknown"
+
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    await settle(hass)
+    # No sensor went through a value that was hours old.
+    assert taken(changes, hass, "steps")[-1] == "300"
+    assert not {"100", "200"} & set(taken(changes, hass, "steps"))
+    assert not {"95"} & set(taken(changes, hass, "blood_oxygen"))
+
+
+async def test_what_a_stopped_transfer_brought_is_shown_if_there_is_nothing_newer(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [Batch(TOKEN_A, [record_content(now - 20_000, steps=200)])]
+    strap.hold_complete = True
+    with patch("custom_components.whoop_ble.coordinator.HISTORY_IDLE_TIMEOUT", 0.05):
+        coordinator = await start(reading_entry())
+        await wait_for(lambda: ABORT in strap.commands)
+        await settle(hass)
+    assert state_of(hass, "sensor", "steps") == "unknown"
+
+    strap.hold_complete = False
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    await settle(hass)
+    assert state_of(hass, "sensor", "steps") == "200"
+
+
+async def test_a_strap_that_is_back_does_not_show_the_stage_it_left_with(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    first = now - 76 * 60
+    first -= first % 600
+    records = night(first, [lying_still(15), light(30), deep(30)])
+    records = [record for record in records if record.timestamp < now - 5]
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = in_batches(contents(records))
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+    await settle(hass)
+    assert state_of(hass, "sensor", "sleep_stage") == "deep"
+
+    strap.hold = True
+    strap.batches = [Batch(TOKEN_B, [record_content(now - 1)])]
+    strap.drop()
+    await wait_for(
+        lambda: strap.connections == 2 and strap.commands[-1:] == [ASK_RECORDS]
+    )
+    await settle(hass)
+    assert state_of(hass, "sensor", "sleep_stage") == "unknown"
 
 
 def six_frames(now: int) -> list[bytes]:

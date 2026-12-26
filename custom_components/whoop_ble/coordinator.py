@@ -52,6 +52,7 @@ from .const import (
     POWERPACK_POLL_INTERVAL,
     RECONNECT_MAX,
     RECONNECT_MIN,
+    RECORD_MAX_AGE,
     STABLE_SESSION,
     STORED_EVENT_MAX_AGE,
     Mode,
@@ -1176,8 +1177,6 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         markers: asyncio.Queue[tuple[HistoryMarker, _Batch | None]] = asyncio.Queue()
         self._history_markers = markers
         self._batch = None
-        self._newest_record = None
-        self._newest_oxygen = None
         started = self._history_rx = time.monotonic()
         caught_up = False
         try:
@@ -1339,18 +1338,29 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         ``caught_up`` says that the strap has nothing more: what was shown
         before the last session ended then stands, where nothing newer came.
         """
-        record, self._newest_record = self._newest_record, None
-        oxygen, self._newest_oxygen = self._newest_oxygen, None
         state = self.state
+        record, oxygen = self._newest_record, self._newest_oxygen
+        if (
+            not caught_up
+            and record is not None
+            and time.time() - record.timestamp > RECORD_MAX_AGE
+        ):
+            # The transfer stopped hours of records short of now. The record
+            # says nothing about now: it waits for the next transfer.
+            record = oxygen = None
+        else:
+            self._newest_record = self._newest_oxygen = None
         if oxygen is not None:
             measured = dt_util.utc_from_timestamp(oxygen.timestamp)
             if state.blood_oxygen_at is None or measured >= state.blood_oxygen_at:
                 state.blood_oxygen = oxygen.blood_oxygen
                 state.blood_oxygen_at = measured
                 self._held.pop("blood_oxygen", None)
+        newer = False
         if record is not None:
             recorded = dt_util.utc_from_timestamp(record.timestamp)
             if state.last_record is None or recorded >= state.last_record:
+                newer = True
                 state.last_record = recorded
                 self._held = {
                     name: value
@@ -1362,15 +1372,6 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 state.activity = record.activity
                 state.movement = record.movement_g
                 state.rest_state = record.rest_state
-                if not self.live_heart_rate:
-                    # Shown until the next transfer brings a newer one. The
-                    # beat intervals of records minutes apart say nothing
-                    # about variability, so they are left out.
-                    self._async_set_heart_rate(
-                        record.heart_rate,
-                        (),
-                        max_age=2 * HISTORY_INTERVAL + HEART_RATE_MAX_AGE,
-                    )
         if caught_up and self._held:
             for name, value in self._held.items():
                 if getattr(state, name) is None:
@@ -1386,7 +1387,10 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             # The strap has gone a measurement or more without repeating it.
             state.blood_oxygen = None
         if self.sleep is not None:
-            state.sleep_stage = self.sleep.current_stage
+            if caught_up:
+                self.sleep.nothing_until(int(time.time()))
+            if caught_up or record is not None:
+                state.sleep_stage = self.sleep.current_stage
             night = self.sleep.last_sleep
             if night is not None:
                 # Its epochs stay with the tracker.
@@ -1395,6 +1399,16 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 if night != known and (known is None or night.end >= known.end):
                     state.last_sleep = night
                     self._sleep_store.async_delay_save(night.as_dict, 1.0)
+        if newer and record is not None and not self.live_heart_rate:
+            # Shown until the next transfer brings a newer one. The beat
+            # intervals of records minutes apart say nothing about
+            # variability, so they are left out. This tells the entities, so
+            # it comes once everything else is as it should be shown.
+            self._async_set_heart_rate(
+                record.heart_rate,
+                (),
+                max_age=2 * HISTORY_INTERVAL + HEART_RATE_MAX_AGE,
+            )
         if self.backfill is not None:
             self.backfill.async_flush()
         self._async_notify()
