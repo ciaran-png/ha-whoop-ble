@@ -354,8 +354,7 @@ All of these are from a simulated strap and PowerPack.
 </p>
 
 **A strap in standalone mode**, with its stored records read, on a night
-after one that was recorded. The picture is from before 0.4.0, which added
-four sensors: time in bed, restorative, efficiency and wake events.
+after one that was recorded.
 
 <p align="center">
   <picture>
