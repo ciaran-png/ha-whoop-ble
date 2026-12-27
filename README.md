@@ -393,17 +393,26 @@ after one that was recorded.
 
 ## Installation
 
-### HACS
+### Marketplace or HACS
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-whoop-ble&category=integration)
+
+On Home Assistant 2026.11 and newer, with the built-in Marketplace:
+
+1. Go to **Settings > Marketplace**, choose **Add from link** and enter
+   `https://github.com/ciaran-png/ha-whoop-ble`. Home Assistant asks you to
+   connect a GitHub account for repositories outside the catalog.
+2. Install **WHOOP BLE**. If Home Assistant asks for a restart, restart it.
+
+On Home Assistant 2026.10, with HACS:
 
 1. In HACS, open the menu, choose **Custom repositories** and add
    `https://github.com/ciaran-png/ha-whoop-ble` as an **Integration**.
 2. Install **WHOOP BLE** and restart Home Assistant.
 
 The integration has been proposed for the HACS default list
-(`hacs/default#17184`). Until that is merged it is added as a custom
-repository.
+(`hacs/default#17184`). Until that is merged it is added by its address, in
+the Marketplace as in HACS.
 
 ### Manual
 
