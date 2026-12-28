@@ -6,8 +6,8 @@ talk over Bluetooth LE, and how sure it is of each part.
 - **Seen** means recorded from one retail WHOOP 5.0 (hardware `WG50_r45`,
   firmware `50.38.1.0` and, after it updated itself that evening,
   `50.44.1.0`) or one Wireless PowerPack (hardware revision `16`, firmware
-  `3.30.7.0`) between 2026-12-23 and 2026-12-25. The sanitized recordings are in
-  `tests/fixtures/`.
+  `3.30.7.0`) between 2026-12-23 and 2026-12-25. The sanitized recordings
+  these notes rest on are in `tests/fixtures/`.
 - **Unseen** means taken from protocol research and not yet recorded from a
   device.
 

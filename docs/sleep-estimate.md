@@ -7,7 +7,7 @@ sent anywhere. This page says how, and how the estimate compared with the
 WHOOP app on four nights of two wearers.
 
 In short: on these nights, which it was made with, the four stages agreed with
-the app's 70 to 81 % of the time, half minute by half minute, and asleep or
+the app's 68 to 81 % of the time, half minute by half minute, and asleep or
 awake 83 to 94 %. For a wearer it was not made from, expect less: 55 to 71 %
 when its weights are fitted on one of the two and tried on the other.
 
@@ -150,12 +150,12 @@ itself an estimate, not a sleep laboratory.
 
 | The four stages agree | First wearer, first night | First wearer, second night | Second wearer, first night | Second wearer, second night |
 | --- | ---: | ---: | ---: | ---: |
-| **As shipped** | **81 %** | **72 %** | **71 %** | **70 %** |
-| Cohen's kappa | 0.73 | 0.57 | 0.58 | 0.58 |
+| **As shipped** | **81 %** | **72 %** | **71 %** | **68 %** |
+| Cohen's kappa | 0.73 | 0.57 | 0.58 | 0.56 |
 | Weights fitted without that night | 79 % | 66 % | 69 % | 69 % |
-| Cohen's kappa | 0.70 | 0.49 | 0.57 | 0.57 |
+| Cohen's kappa | 0.70 | 0.48 | 0.56 | 0.57 |
 | Weights fitted on the other wearer's nights | 71 % | 62 % | 66 % | 55 % |
-| Cohen's kappa | 0.59 | 0.43 | 0.51 | 0.38 |
+| Cohen's kappa | 0.59 | 0.42 | 0.51 | 0.38 |
 | Version 0.4.1 | 78 % | 74 % | 53 % | 54 % |
 | Cohen's kappa | 0.67 | 0.58 | 0.20 | 0.31 |
 
@@ -184,7 +184,7 @@ minute asleep.
 | REM | 90 and 72 % | 87 and 75 % |
 
 Those are the first wearer's first and second night. On the second wearer's,
-light, deep and REM were each found 72 to 82 % of the time and awake under
+light, deep and REM were each found 68 to 82 % of the time and awake under
 half. Deep sleep was seldom called where the app had something else; REM and
 awake often were.
 
@@ -250,8 +250,21 @@ Second night:
 
 ### The second wearer's nights
 
-Their records are not in the repository. What the estimate gave, against what
-the app showed:
+Their records are in the repository too, from ten minutes before the app's sleep
+to ten minutes after it, with the app's stage timeline and the figures compared
+here (`tests/fixtures/whoop5_night_3.json`,
+`tests/fixtures/whoop5_night_4.json`). The files do not give the date or the
+time of day: their times were moved to a made-up day. Blood oxygen and skin
+temperature were left out. That changes none of the estimate's numbers, and the
+tests check every row of the table below. Version 0.4.1 did use the skin
+temperature: its numbers for these two nights, above and below, are from the
+full records. From these files it agrees 54 % and 57 % of the time.
+
+The bars of the app's timeline of the first of these nights add up to 80 minutes
+awake, where its own figure is 63. Half minute by half minute, that night is
+compared with a timeline that is off by that much.
+
+What the estimate gave, against what the app showed:
 
 | | First night | Second night |
 | --- | --- | --- |
@@ -260,10 +273,10 @@ the app showed:
 | Hours of sleep | 17 min less | 7.5 min less |
 | Awake | 9.5 min more | 6 min more |
 | Light | 28.5 min less | 5 min more |
-| Deep | 11 min less | 28 min less |
-| REM | 22.5 min more | 15.5 min more |
+| Deep | 11 min less | 35.5 min less |
+| REM | 22.5 min more | 23 min more |
 | Resting heart rate | 0.1 bpm more | 1.0 bpm less |
-| Heart rate variability | 1.1 ms less | 0.2 ms less |
+| Heart rate variability | 1.1 ms less | 0.7 ms more |
 | Respiratory rate | 0.5 a minute less | 0.2 a minute more |
 | Efficiency | 2.4 points less | 1.8 points less |
 | Wake events | 3 fewer | 4 fewer |
@@ -297,7 +310,8 @@ the recorded nights about. That shows what the estimate makes of them, not that
 a strap records them that way.
 
 Up to and including 0.4.1 a sleep also ran from one five-minute mark to
-another, as the app's did on the first two nights. On the next two it did not.
+another, as the app's did on the first wearer's nights. On the second's it did
+not.
 
 ### A second wrist
 
@@ -330,7 +344,8 @@ Tried on the four nights. Where stages are compared, the weights are those
 fitted without the night in question.
 
 - **While a sleep is going on.** The stage shown agreed with the app's 64 to
-  69 % of the time, and asleep or awake 83 to 92 %.
+  69 % of the time, and asleep or awake 81 to 96 %, depending on the night and
+  on when the reads, two minutes apart, happen to fall.
 - **Getting up at another time.** Cut off at every fifth minute from an hour and
   a half on, as if the wearer had got up then, 287 times in all, a sleep leaves
   out at most 10 minutes at its end that the app had as sleep.
@@ -346,16 +361,17 @@ fitted without the night in question.
   the last sleep is the second.
 - **The strap off in the night.** The same, and the time is unrecorded: it is
   in the time in bed and in none of the stages.
-- **Seconds missing.** With one second in ten gone at random the stages hold,
-  and the respiratory rate is off by up to 2.6 a minute. With four in ten gone
-  there is no respiratory rate. Home Assistant asks a strap again for a batch
-  that did not arrive whole, so this should be rare.
+- **Seconds missing.** With one second in ten gone at random the stages hold.
+  The respiratory rate stays within one a minute of the app's on three of the
+  nights and falls one to four below it on the first wearer's first. With four
+  in ten gone there is no respiratory rate. Home Assistant asks a strap again
+  for a batch that did not arrive whole, so this should be rare.
 - **Lying awake.** An hour awake without moving, put before each of the three
   whole nights with the heart rate of the minutes around falling asleep, is
   left out but for four minutes at most. With a heart that has slowed by a
-  tenth ten minutes after lying down, sleep starts too early, by 7, 51 and 56
-  minutes. In the middle of a night, lying awake and still is not told from
-  sleep.
+  tenth ten minutes after lying down, sleep starts too early: by 7 minutes on
+  one of the three, and by about 50 and 55 on the other two. In the middle of a
+  night, lying awake and still is not told from sleep.
 - **A fast heart.** 20 bpm faster all night changes the agreement by less than
   two points. 22 bpm faster at first and wearing off by the morning lowers
   Cohen's kappa by 0.05 to 0.11.
@@ -364,22 +380,22 @@ fitted without the night in question.
 
 Each varied by a fifth, everything else unchanged, and how often the four
 stages then agree, as the mean of the four nights. With all at their values:
-73.6 %.
+73.1 %.
 
 | Setting | Value | A fifth lower | A fifth higher |
 | --- | ---: | ---: | ---: |
-| Movement that marks a half minute as moved | 0.05 g | 73.6 % | 73.6 % |
-| Swing of gravity that counts as turning over | 0.15 g | 73.6 % | 73.6 % |
-| Recorded minutes from which on a sleep is judged by its own ranks only | 360 | 73.6 % | 73.6 % |
-| Chance that a stage goes on for another half minute | 0.9 | 72.9 % at 0.88 | 72.9 % at 0.92 |
-| Minutes of sleep before there is REM | 45 | 73.6 % | 73.4 % |
-| Minutes without much movement that start the sleep | 5 | 73.6 % | 73.6 % |
-| Share of moved half minutes that is much | 0.6 | 73.6 % | 73.6 % |
-| Drop of the heart rate that starts the sleep | 0.10 | 73.6 % | 73.7 % |
-| Share of the sleep in which the heart is calm | 0.90 | 73.6 % at 0.88 | 73.6 % at 0.92 |
-| Longest time from the start of the sleep to a calm heart, in minutes | 45 | 73.5 % | 73.6 % |
-| Minutes before the sleep that count in the ranks | 30 | 73.3 % | 73.6 % |
-| Longest pause in the movement of getting up, and shortest stirring that is a wake event, in minutes | 1.5 | 73.3 % | 73.4 % |
+| Movement that marks a half minute as moved | 0.05 g | 73.1 % | 73.1 % |
+| Swing of gravity that counts as turning over | 0.15 g | 73.1 % | 73.1 % |
+| Recorded minutes from which on a sleep is judged by its own ranks only | 360 | 73.1 % | 73.5 % |
+| Chance that a stage goes on for another half minute | 0.9 | 72.8 % at 0.88 | 72.9 % at 0.92 |
+| Minutes of sleep before there is REM | 45 | 73.1 % | 72.9 % |
+| Minutes without much movement that start the sleep | 5 | 73.1 % | 73.1 % |
+| Share of moved half minutes that is much | 0.6 | 73.1 % | 73.1 % |
+| Drop of the heart rate that starts the sleep | 0.10 | 73.1 % | 73.1 % |
+| Share of the sleep in which the heart is calm | 0.90 | 73.1 % at 0.88 | 73.1 % at 0.92 |
+| Longest time from the start of the sleep to a calm heart, in minutes | 45 | 73.0 % | 73.1 % |
+| Minutes before the sleep that count in the ranks | 30 | 72.8 % | 73.1 % |
+| Longest pause in the movement of getting up, and shortest stirring that is a wake event, in minutes | 1.5 | 72.8 % | 72.9 % |
 | Movement that counts as stirring, for the wake events | 0.10 g | unchanged | unchanged |
 | Hours of light and deep sleep that heart rate variability is taken from | 2 | unchanged | unchanged |
 | Minutes of `wake` that close a period | 20 | unchanged | unchanged |
@@ -387,11 +403,13 @@ stages then agree, as the mean of the four nights. With all at their values:
 | Minutes of `sleep` below which a period is ignored | 20 | unchanged | unchanged |
 
 The stages rest on the twenty weights. With one of them a fifth lower or
-higher the mean stays between 69.9 and 73.7 %, but a single night can lose
-much more: the fourth falls from 70 to 58 % with the weight of the slow swings
-for deep sleep a fifth lower. Rounding the weights to three decimals alone
-moved that night from 68 to 70 %, since a few minutes of it hang between deep
-sleep and REM. Read the minutes of a stage with that in mind.
+higher the mean stays between 69.9 and 73.2 %, but a single night can lose
+much more: the fourth falls from 68 to 58 % with the weight of the slow swings
+for deep sleep a fifth lower. Seven and a half minutes of that night hang
+between deep sleep and REM. With the movement at the strap's full precision,
+instead of the four decimals the integration keeps, they are deep sleep and the
+night agrees 70 %, which is what this page said at first. Read the minutes of a
+stage with that in mind.
 
 ## The figures, by other definitions
 
@@ -401,19 +419,19 @@ The second night lacks its first two hours.
 | Definition | Off by | Mean, signs left out |
 | --- | --- | ---: |
 | **Heart rate variability, ms** | | |
-| Median of five-minute RMSSD, last two hours of light and deep sleep (**used**) | -1.2, +3.2, -1.1, -0.2 | 1.4 |
+| Median of five-minute RMSSD, last two hours of light and deep sleep (**used**) | -1.2, +3.2, -1.1, +0.7 | 1.6 |
 | The same, last hour | +1.5, +2.0, -3.5, +5.4 | 3.1 |
 | The same, last hour and a half | +0.2, +2.0, -2.2, +3.8 | 2.1 |
-| The same, last three hours | -2.0, +3.0, -3.5, -5.0 | 3.4 |
-| The same, last four hours | -2.4, +1.8, -9.8, -0.2 | 3.5 |
-| The same, all of the light and deep sleep | -2.4, +1.4, -10.4, +1.3 | 3.8 |
+| The same, last three hours | -2.0, +3.0, -3.5, -3.1 | 2.9 |
+| The same, last four hours | -2.4, +1.8, -9.8, +1.3 | 3.8 |
+| The same, all of the light and deep sleep | -2.4, +1.4, -10.4, +2.6 | 4.2 |
 | RMSSD over all the sleep | -5.4, +0.7, -11.4, -0.5 | 4.5 |
-| RMSSD over all the deep sleep | -9.1, -2.8, -5.4, +3.2 | 5.1 |
+| RMSSD over all the deep sleep | -9.1, -2.8, -5.4, +4.1 | 5.4 |
 | Last five minutes mostly deep, as 0.4.1 had it | +0.3, -0.4, +16.3, -13.4 | 7.6 |
 | **Resting heart rate, bpm** | | |
 | Median while asleep (**used**) | +0.9, -1.9, +0.1, -1.0 | 1.0 |
 | Mean while asleep | +3.1, -0.6, +1.9, +0.8 | 1.6 |
-| Mean in deep sleep | +2.1, -3.3, +0.1, +1.0 | 1.6 |
+| Mean in deep sleep | +2.1, -3.3, +0.1, +0.5 | 1.5 |
 | Lowest five-minute mean | -5.4, -8.6, -5.0, -7.2 | 6.6 |
 
 The two hours were settled on the first three nights. That they are of light and
@@ -461,13 +479,14 @@ They do not show how well it does on you.
 - A generation 4 strap's stored records are not read, so it has no estimate.
 - Blood oxygen was not compared with anything: the app showed none.
 - What the app adds on its servers is not estimated here: sleep needed, sleep
-  performance, sleep stress, recovery and strain. The app's figures for the
-  first wearer's nights are in the two files, for when there are enough nights
-  to look for how they are made. Two things show already. The second night's
-  sleep needed, 10 h 1 min, was given as a minimum of 7 h 50 min, 30 minutes
-  for recent strain and 1 h 41 min of sleep debt, and that debt is half of what
-  the first night fell short of its own 8 h 51 min (3 h 23 min). And the
-  second night's sleep performance, 85 %, is under both its hours against
+  performance, sleep stress, recovery and strain. The app's sleep needed and
+  sleep performance for the first wearer's nights are in their two files
+  (`whoop5_night.json`, `whoop5_night_2.json`), for when there are enough
+  nights to look for how they are made. Two things show already. The second
+  night's sleep needed, 10 h 1 min, was given as a minimum of 7 h 50 min, 30
+  minutes for recent strain and 1 h 41 min of sleep debt, and that debt is half
+  of what the first night fell short of its own 8 h 51 min (3 h 23 min). And
+  the second night's sleep performance, 85 %, is under both its hours against
   needed (87 %) and its efficiency (89 %), so it is not an average of those
   two.
 

@@ -100,7 +100,7 @@ adapter in the Home Assistant machine has not been tried.
 
 **Recorded from hardware, replayed in the tests**
 
-The repository contains thirteen sanitized files from ten recordings
+The repository contains fifteen sanitized files from twelve recordings
 (`tests/fixtures/`). The tests feed them to the integration as if a strap
 were connected.
 
@@ -116,7 +116,7 @@ were connected.
 | Beat intervals in the strap's own stream and stored records | The same session: the numbers are identical to those of the standard heart rate service for the same seconds |
 | The session opening of firmware `50.44.1.0` | The same session |
 | The strap's sleep state, blood oxygen, and a burst of the pulse waveform it stores | Stored records from a night's session between the strap and the WHOOP app: the seconds around each change of the sleep state, three blood oxygen measurements, and one forty-second burst |
-| The estimate of sleep stages and of a night's figures | All 27,989 records of that night, and 27,844 records of the next one from 01:14 on, as plain numbers, each with the stage timeline and the figures the WHOOP app showed for it. Two nights of a second wearer were compared too; their records are not in the repository |
+| The estimate of sleep stages and of a night's figures | All 27,989 records of that night, and 27,844 records of the next one from 01:14 on, as plain numbers, each with the stage timeline and the figures the WHOOP app showed for it. The same for two nights of a second wearer, 31,979 and 25,799 records, in files that do not give the date or the time of day |
 | Heart rate through a workout, against the app's heart rate zones | All 6,678 records of a second wearer's strength workout as plain numbers, with the figures the WHOOP app showed for the activity it detected. See [A workout on the wrist](#a-workout-on-the-wrist) |
 
 **Not checked on hardware yet**
@@ -204,13 +204,13 @@ sleep:
 
 Half minute by half minute the four stages agree with the app's 81 % of the
 time on the first night and 72 % on the second. On the two nights of the second
-wearer they agree 71 % and 70 %, with the hours of sleep 17 and 7.5 minutes
+wearer they agree 71 % and 68 %, with the hours of sleep 17 and 7.5 minutes
 under the app's. Asleep or awake agrees between 83 and 94 % on the four; on the
 second wearer's two that is no better than calling every half minute asleep.
 These are the nights the estimate was made with: its weights were fitted on
-three of them, and the rest was settled with all four in view. The first
-wearer's records, and the app's timelines of those two nights, are in the
-repository, and the tests replay them.
+three of them, and the rest was settled with all four in view. The records of
+all four, and the app's timelines of them, are in the repository, and the tests
+replay them.
 
 It is an estimate, and labelled as one. Two wearers are few: with its weights
 fitted on the nights of one of them and tried on the other's, it agreed 55 to

@@ -1526,7 +1526,7 @@ def test_gitignore_keeps_the_fixtures() -> None:
 
 
 def test_fixture_files() -> None:
-    """Thirteen sanitized files, each of them JSON that a test reads."""
+    """Fifteen sanitized files, each of them JSON that a test reads."""
     names = sorted(path.name for path in FIXTURES.iterdir())
     assert names == [
         "whoop5_app_session.json",
@@ -1539,10 +1539,13 @@ def test_fixture_files() -> None:
         "whoop5_heart_rate_intervals.json",
         "whoop5_night.json",
         "whoop5_night_2.json",
+        "whoop5_night_3.json",
+        "whoop5_night_4.json",
         "whoop5_night_records.json",
         "whoop5_powerpack_gatt.json",
         "whoop5_workout.json",
     ]
+    assert "fifteen sanitized files from twelve recordings" in " ".join(README.split())
     # These two modules list every fixture by name; the others name the ones
     # they load.
     listing = {Path(__file__).name, "test_repository_hygiene.py"}

@@ -48,6 +48,8 @@ SESSION_FIXTURES = [
 FRAME_FIXTURES = sorted(
     [*SESSION_FIXTURES, "whoop5_beat_intervals.json", "whoop5_night_records.json"]
 )
+# A second wearer's nights: the files do not give the date or the time of day.
+FIXTURES_WITHOUT_TIMES = ["whoop5_night_3.json", "whoop5_night_4.json"]
 # What each fixture holds besides its data. The PowerPack fixture is a list.
 FIXTURE_FIELDS = {
     "whoop5_app_session.json": {"description", "captured_date", "blanked", "frames"},
@@ -88,6 +90,8 @@ FIXTURE_FIELDS = {
         "records",
         "app",
     },
+    "whoop5_night_3.json": {"description", "first_second", "columns", "records", "app"},
+    "whoop5_night_4.json": {"description", "first_second", "columns", "records", "app"},
     "whoop5_night_records.json": {"description", "captured_date", "frames"},
     "whoop5_first_session.json": {
         "description",
@@ -453,6 +457,8 @@ def test_fixtures_are_the_sanitized_captures() -> None:
         "whoop5_heart_rate_intervals.json",
         "whoop5_night.json",
         "whoop5_night_2.json",
+        "whoop5_night_3.json",
+        "whoop5_night_4.json",
         "whoop5_night_records.json",
         "whoop5_powerpack_gatt.json",
         "whoop5_workout.json",
@@ -470,7 +476,10 @@ def test_fixtures_are_the_sanitized_captures() -> None:
 
 @pytest.mark.parametrize("name", sorted(FIXTURE_FIELDS))
 def test_fixture_fields(name: str) -> None:
-    """A fixture says what it is and when it was recorded, not where it was kept."""
+    """A fixture says what it is, not where it was kept.
+
+    It says when it was recorded too, but for the files that do not give it.
+    """
     fixture = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     assert set(fixture) == FIXTURE_FIELDS[name]
     # The night's records were written after midnight, the workout's at noon.
@@ -483,13 +492,44 @@ def test_fixture_fields(name: str) -> None:
     expected = "2026-12-24" if second_day else "2026-12-23"
     if name == "whoop5_night_2.json":
         expected = "2026-12-25"
-    assert fixture["captured_date"] == expected
+    if name in FIXTURES_WITHOUT_TIMES:
+        expected = None
+    assert fixture.get("captured_date") == expected
     # No name of a source file, no path, no count of what was left out.
     assert not {"source", "file", "path", "left_out"} & set(fixture)
     for frame in fixture.get("frames", []):
         assert set(frame) <= {"ch", "dir", "hex", "ptype", "event", "phase", "t"}
         # A time is seconds from the start of a recording, not a time of day.
         assert 0 <= frame.get("t", 0) < 86400
+
+
+@pytest.mark.parametrize("name", FIXTURES_WITHOUT_TIMES)
+def test_fixture_without_times(name: str) -> None:
+    """Nothing in it says on which day, or at what time of day, it was recorded."""
+    text = (FIXTURES / name).read_text(encoding="utf-8")
+    # No second of these years, no date and no time of day.
+    assert not re.search(r"\b1[678]\d{8}", text)
+    fixture = json.loads(text)
+    told = json.dumps({key: fixture[key] for key in fixture if key != "records"})
+    assert not re.search(r"\d-\d\d|\d:\d\d|20[12]\d", told)
+    # The strap and its firmware, how many records there are, how long a letter
+    # of the app's timeline stands for, and the made-up year.
+    numbers = re.findall(r"(?<![A-Za-z0-9])\d(?:[\d.,:/-]*\d)?", fixture["description"])
+    count = f"{len(fixture['records']):,}"
+    assert set(numbers) <= {"5.0", "50.44.1.0", count, "30", "2000"}
+    # And with a capital these words only: no weekday, no month and no name.
+    known = "A|Another|D|Each|L|R|REM|The|UTC|Unix|WG50_r45|WHOOP"
+    assert not re.findall(rf"\b(?!(?:{known})\b)[A-Z]\w*", fixture["description"])
+    # Its seconds are Unix times on the first day of the year 2000.
+    for second in (
+        fixture["first_second"],
+        fixture["app"]["sleep_start"],
+        fixture["app"]["sleep_end"],
+    ):
+        assert 0 <= second - 946684800 < 86400
+    # And the records are those of one night, counted from the first.
+    assert fixture["records"][0][0] == 0
+    assert fixture["records"][-1][0] < 12 * 3600
 
 
 def test_fixture_fields_are_listed_for_every_fixture_but_the_service_table() -> None:
@@ -840,8 +880,8 @@ def test_audit_script_passes_on_the_fixtures_as_they_are(tmp_path: Path) -> None
         _copy_of_fixture(tmp_path, name)
     result = _run(script)
     assert result.returncode == 0, result.stderr
-    # The twelve fixtures and the script itself.
-    assert "AUDIT PASSED: 14 files" in result.stdout
+    # The fixtures and the script itself.
+    assert f"AUDIT PASSED: {len(FIXTURE_NAMES) + 1} files" in result.stdout
 
 
 @pytest.mark.parametrize(

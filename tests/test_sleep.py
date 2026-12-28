@@ -1,6 +1,6 @@
 """Tests for the estimate of sleep from the stored records.
 
-Two nights are real: a strap's records, beside what the WHOOP app showed. The
+Four nights are real: a strap's records, beside what the WHOOP app showed. The
 others are made up (see ``nights.py``): each is built from stretches of light,
 deep and REM sleep and of lying awake, so what the estimate should say of
 every half minute is known. How the estimate compares with the app on all the
@@ -133,24 +133,29 @@ APP_STAGES = {"A": AWAKE, "L": LIGHT, "D": DEEP, "R": REM}
 
 
 def records_of(fixture: dict) -> list[HistoryRecord]:
-    """Return a recorded night's records, decoded the way a strap's are."""
-    first = fixture["first_second"]
+    """Return a recorded night's records, decoded the way a strap's are.
+
+    Not every recording holds blood oxygen and skin temperature.
+    """
     records = []
-    for second, heart_rate, ticks, movement, x, y, z, state, oxygen, skin in fixture[
-        "records"
-    ]:
+    for row in fixture["records"]:
+        values = dict(zip(fixture["columns"], row, strict=True))
         record = parse_history_record(
             Packet(
                 Generation.GEN5,
                 record_content(
-                    first + second,
-                    heart_rate=heart_rate,
-                    intervals=tuple(ticks),
-                    movement=movement,
-                    gravity=(x, y, z),
-                    rest_state=state,
-                    oxygen=oxygen,
-                    skin_raw=skin,
+                    fixture["first_second"] + values["second"],
+                    heart_rate=values["heart_rate"],
+                    intervals=tuple(values["beat_intervals"]),
+                    movement=values["movement"],
+                    gravity=(
+                        values["gravity_x"],
+                        values["gravity_y"],
+                        values["gravity_z"],
+                    ),
+                    rest_state=values["rest_state"],
+                    oxygen=values.get("oxygen", 0),
+                    skin_raw=values.get("skin_temperature", 0),
                 ),
             )
         )
@@ -176,7 +181,7 @@ def estimate_of(records: list[HistoryRecord]) -> SleepSummary:
             edge += BATCH
         batch.append(record)
     tracker.add_many(batch)
-    # The recording stops ten minutes after the wearer got up.
+    # Each recording stops within about ten minutes of the end of the sleep.
     assert tracker.last_sleep is None
     tracker.finish()
     summary = tracker.last_sleep
@@ -525,6 +530,314 @@ def test_second_night_epoch_by_epoch(second: SleepSummary) -> None:
         if (app == AWAKE) == (here == AWAKE)
     )
     assert same_side / len(pairs) == pytest.approx(0.940, abs=0.001)
+
+
+# --- Two nights of a second wearer --------------------------------------------
+
+THIRD_NIGHT = load_fixture("whoop5_night_3.json")
+FOURTH_NIGHT = load_fixture("whoop5_night_4.json")
+OTHER_NIGHTS = [THIRD_NIGHT, FOURTH_NIGHT]
+WHICH = pytest.mark.parametrize("which", [0, 1], ids=["third", "fourth"])
+# The midnight before their made-up times: 2000-01-01, UTC.
+MADE_UP_MIDNIGHT = 946684800
+
+
+@pytest.fixture(scope="module")
+def others() -> list[SleepSummary]:
+    """Return the estimates for the second wearer's two nights."""
+    return [estimate_of(records_of(fixture)) for fixture in OTHER_NIGHTS]
+
+
+def beside_the_app(app: dict, summary: SleepSummary) -> list[tuple[str, str]]:
+    """Return (the app's stage, the estimate's) for every epoch of either sleep."""
+    theirs = {
+        app["sleep_start"] + position * EPOCH_SECONDS: APP_STAGES[letter]
+        for position, letter in enumerate(app["stages"])
+    }
+    ours = dict(summary.stages)
+    first = min(app["sleep_start"], summary.start)
+    last = max(app["sleep_end"], summary.end)
+    return [
+        (theirs.get(start, AWAKE), ours.get(start) or AWAKE)
+        for start in range(first - first % EPOCH_SECONDS, last, EPOCH_SECONDS)
+    ]
+
+
+def agreement(pairs: list[tuple[str, str]]) -> tuple[float, float, float]:
+    """Return how often the stages agree, Cohen's kappa, and asleep or awake."""
+    table = Counter(pairs)
+    agreed = sum(table[stage, stage] for stage in STAGES) / len(pairs)
+    by_chance = (
+        sum(
+            sum(table[stage, here] for here in STAGES)
+            * sum(table[app, stage] for app in STAGES)
+            for stage in STAGES
+        )
+        / len(pairs) ** 2
+    )
+    same_side = sum((app == AWAKE) == (here == AWAKE) for app, here in pairs)
+    return agreed, (agreed - by_chance) / (1 - by_chance), same_side / len(pairs)
+
+
+@WHICH
+def test_other_night_fixture(which: int) -> None:
+    fixture = OTHER_NIGHTS[which]
+    # As the other nights, without blood oxygen and skin temperature.
+    assert fixture["columns"] == REAL_NIGHT["columns"][:-2]
+    app = fixture["app"]
+    assert set(app) == {
+        "sleep_start",
+        "sleep_end",
+        "stages",
+        "minutes",
+        "hours_of_sleep_minutes",
+        "time_in_bed_minutes",
+        "efficiency_percent",
+        "restorative_minutes",
+        "wake_events",
+        "heart_rate_variability_ms",
+        "resting_heart_rate",
+        "respiratory_rate",
+    }
+    # Its times do not say when the night was: they are on a made-up day, and the
+    # first record is less than two minutes after its midnight.
+    assert 0 <= fixture["first_second"] - MADE_UP_MIDNIGHT < 120
+    records = records_of(fixture)
+    assert len(records) == [31979, 25799][which]
+    # One for every second, but for two seconds without and one twice.
+    steps = Counter(
+        after.timestamp - before.timestamp for before, after in pairwise(records)
+    )
+    assert steps == {1: len(records) - 4, 2: 2, 0: 1}
+    # From ten minutes before the app's sleep to ten minutes after it.
+    assert app["sleep_start"] - records[0].timestamp == 600
+    assert records[-1].timestamp - app["sleep_end"] == 599
+    assert (
+        Counter(record.rest_state for record in records)
+        == [
+            {"sleep": 27750, "still": 3000, "wake": 729, "up": 500},
+            {"sleep": 24660, "still": 720, "up": 298, "wake": 121},
+        ][which]
+    )
+    assert not any(record.blood_oxygen for record in records)
+    assert not any(record.skin_temperature_c for record in records)
+
+
+@WHICH
+def test_other_night_app_figures(which: int) -> None:
+    """The app's own figures follow from its own minutes, as on the other nights."""
+    app = OTHER_NIGHTS[which]["app"]
+    minutes = app["minutes"]
+    assert (
+        minutes
+        == [
+            {AWAKE: 63, LIGHT: 245, DEEP: 101, REM: 103},
+            {AWAKE: 30, LIGHT: 152, DEEP: 135, REM: 93},
+        ][which]
+    )
+    assert sum(minutes.values()) == app["time_in_bed_minutes"] == [512, 410][which]
+    assert sum(minutes.values()) - minutes[AWAKE] == app["hours_of_sleep_minutes"]
+    assert minutes[DEEP] + minutes[REM] == app["restorative_minutes"]
+    assert (
+        round(100 * app["hours_of_sleep_minutes"] / app["time_in_bed_minutes"])
+        == (app["efficiency_percent"])
+    )
+    # Its timeline, half a minute to a letter. On the third night its bars add
+    # up to 17 minutes more awake than its own figure.
+    assert len(app["stages"]) * EPOCH_SECONDS == app["sleep_end"] - app["sleep_start"]
+    read_off = {
+        APP_STAGES[letter]: count / 2
+        for letter, count in Counter(app["stages"]).items()
+    }
+    assert (
+        read_off
+        == [
+            {AWAKE: 80.0, LIGHT: 230.5, DEEP: 99.5, REM: 103.0},
+            {AWAKE: 36.5, LIGHT: 149.0, DEEP: 135.0, REM: 89.5},
+        ][which]
+    )
+
+
+@WHICH
+def test_other_night_estimate(which: int, others: list[SleepSummary]) -> None:
+    app, summary = OTHER_NIGHTS[which]["app"], others[which]
+    assert summary.start - app["sleep_start"] == [480, 240][which]
+    assert summary.end - app["sleep_end"] == [-30, 150][which]
+    assert summary.complete
+    assert summary.missing_minutes == 0
+    assert (
+        summary.minutes
+        == [
+            {AWAKE: 72.5, LIGHT: 216.5, DEEP: 90.0, REM: 125.5},
+            {AWAKE: 36.0, LIGHT: 157.0, DEEP: 99.5, REM: 116.0},
+        ][which]
+    )
+    assert summary.sleep_minutes == [432.0, 372.5][which]
+    assert summary.time_in_bed_minutes == [504.5, 408.5][which]
+    assert summary.efficiency == pytest.approx([85.6, 91.2][which], abs=0.05)
+    assert summary.wake_events == [23, 12][which]
+    assert summary.resting_heart_rate == pytest.approx([52.1, 76.0][which], abs=0.05)
+    assert summary.hrv_rmssd_ms == pytest.approx([84.9, 33.7][which], abs=0.05)
+    assert summary.respiratory_rate == pytest.approx([13.74, 15.34][which], abs=0.01)
+    # What is not in the recording is not made up.
+    assert summary.blood_oxygen is None
+    assert summary.skin_temperature is None
+
+
+@WHICH
+def test_other_night_epoch_by_epoch(which: int, others: list[SleepSummary]) -> None:
+    pairs = beside_the_app(OTHER_NIGHTS[which]["app"], others[which])
+    assert len(pairs) == [1026, 825][which]
+    table = Counter(pairs)
+    # Rows: what the app said. Columns: awake, light, deep, REM here.
+    assert [[table[app, here] for here in STAGES] for app in STAGES] == [
+        [[76, 50, 1, 33], [46, 333, 15, 67], [3, 32, 164, 0], [37, 18, 0, 151]],
+        [[34, 8, 0, 36], [34, 217, 4, 43], [0, 64, 183, 23], [12, 25, 12, 130]],
+    ][which]
+    agreed, kappa, same_side = agreement(pairs)
+    assert agreed == pytest.approx([0.706, 0.684][which], abs=0.001)
+    assert kappa == pytest.approx([0.581, 0.557][which], abs=0.001)
+    # No better than calling every epoch asleep.
+    assert same_side == pytest.approx([0.834, 0.891][which], abs=0.001)
+    asleep = sum(app != AWAKE for app, _ in pairs) / len(pairs)
+    assert asleep == pytest.approx([0.844, 0.905][which], abs=0.001)
+
+
+# --- What the documents say of the four nights --------------------------------
+
+SLEEP_ESTIMATE = (Path(__file__).parents[1] / "docs" / "sleep-estimate.md").read_text(
+    encoding="utf-8"
+)
+README = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+
+
+def test_documented_agreement(
+    real: SleepSummary, second: SleepSummary, others: list[SleepSummary]
+) -> None:
+    """The documents give the agreement that the replay of each night gives."""
+    results = [
+        agreement(against_the_app(real)),
+        agreement(second_against_the_app(second)),
+        *(
+            agreement(beside_the_app(fixture["app"], summary))
+            for fixture, summary in zip(OTHER_NIGHTS, others, strict=True)
+        ),
+    ]
+    stages, kappas, same_sides = zip(*results, strict=True)
+    assert [round(100 * share) for share in stages] == [81, 72, 71, 68]
+    for title, shares in (
+        ("The four stages agree", stages),
+        ("Asleep or awake agrees", same_sides),
+    ):
+        cells = " | ".join(f"**{share:.0%}**".replace("%", " %") for share in shares)
+        rows = SLEEP_ESTIMATE.split(f"| {title} |")[1].splitlines()
+        shipped = next(row for row in rows if row.startswith("| **As shipped** |"))
+        assert shipped == f"| **As shipped** | {cells} |"
+    cells = " | ".join(f"{kappa:.2f}" for kappa in kappas)
+    assert f"| Cohen's kappa | {cells} |" in SLEEP_ESTIMATE
+    words = " ".join(README.split())
+    first, second_, third, fourth = (round(100 * share) for share in stages)
+    assert (
+        f"agree with the app's {first} % of the time on the first night and "
+        f"{second_} % on the second." in words
+    )
+    assert f"they agree {third} % and {fourth} %," in words
+    counts = [f"{len(fixture['records']):,}" for fixture in OTHER_NIGHTS]
+    assert f"two nights of a second wearer, {' and '.join(counts)} records," in words
+    # The sentences that give all four as a range.
+    lowest, highest = (round(100 * end(stages)) for end in (min, max))
+    least, most = (round(100 * end(same_sides)) for end in (min, max))
+    assert f"Asleep or awake agrees between {least} and {most} % on the four;" in words
+    assert (
+        f"agreed with the app's {lowest} to {highest} % of the time, half minute by "
+        f"half minute, and asleep or awake {least} to {most} %."
+        in " ".join(SLEEP_ESTIMATE.split())
+    )
+
+
+def in_words(difference: float, unit: str, more: str, less: str) -> str:
+    """Return a difference as the documents put it."""
+    amount = f"{abs(difference):g} {unit}" if unit else f"{abs(difference)}"
+    if amount == "0.5 min":
+        amount = "half a minute"
+    return f"{amount} {more if difference > 0 else less}"
+
+
+def test_documented_differences_of_the_second_wearer(
+    others: list[SleepSummary],
+) -> None:
+    """Every row of the table of the second wearer's nights is what comes out."""
+    rows: dict[str, list[str]] = {}
+    for fixture, summary in zip(OTHER_NIGHTS, others, strict=True):
+        app = fixture["app"]
+        minutes = {
+            "Hours of sleep": summary.sleep_minutes - app["hours_of_sleep_minutes"],
+            "Awake": summary.minutes[AWAKE] - app["minutes"][AWAKE],
+            "Light": summary.minutes[LIGHT] - app["minutes"][LIGHT],
+            "Deep": summary.minutes[DEEP] - app["minutes"][DEEP],
+            "REM": summary.minutes[REM] - app["minutes"][REM],
+        }
+        assert summary.resting_heart_rate is not None
+        assert summary.hrv_rmssd_ms is not None
+        assert summary.respiratory_rate is not None
+        for name, words in {
+            "Sleep start": in_words(
+                (summary.start - app["sleep_start"]) / 60, "min", "later", "earlier"
+            ),
+            "Sleep end": in_words(
+                (summary.end - app["sleep_end"]) / 60, "min", "later", "earlier"
+            ),
+            **{
+                name: in_words(difference, "min", "more", "less")
+                for name, difference in minutes.items()
+            },
+            **{
+                name: f"{abs(difference):.1f} {unit} {'more' if difference > 0 else 'less'}"
+                for name, unit, difference in (
+                    (
+                        "Resting heart rate",
+                        "bpm",
+                        summary.resting_heart_rate - app["resting_heart_rate"],
+                    ),
+                    (
+                        "Heart rate variability",
+                        "ms",
+                        summary.hrv_rmssd_ms - app["heart_rate_variability_ms"],
+                    ),
+                    (
+                        "Respiratory rate",
+                        "a minute",
+                        summary.respiratory_rate - app["respiratory_rate"],
+                    ),
+                    (
+                        "Efficiency",
+                        "points",
+                        summary.efficiency - app["efficiency_percent"],
+                    ),
+                )
+            },
+            "Wake events": in_words(
+                summary.wake_events - app["wake_events"], "", "more", "fewer"
+            ),
+        }.items():
+            rows.setdefault(name, []).append(words)
+    for name, cells in rows.items():
+        assert f"| {name} | {' | '.join(cells)} |" in SLEEP_ESTIMATE, (name, cells)
+    first, second_ = (cell.removesuffix(" min less") for cell in rows["Hours of sleep"])
+    assert (
+        f"with the hours of sleep {first} and {second_} minutes under the app's."
+        in " ".join(README.split())
+    )
+    found = []
+    for fixture, summary in zip(OTHER_NIGHTS, others, strict=True):
+        pairs = beside_the_app(fixture["app"], summary)
+        for stage in (LIGHT, DEEP, REM):
+            here = [ours for theirs, ours in pairs if theirs == stage]
+            found.append(round(100 * here.count(stage) / len(here)))
+    assert (
+        f"light, deep and REM were each found {min(found)} to {max(found)} % of the time"
+        in " ".join(SLEEP_ESTIMATE.split())
+    )
 
 
 # --- A whole night -----------------------------------------------------------
