@@ -520,6 +520,13 @@ def frequent_battery_reads() -> Generator[None]:
 
 
 @pytest.fixture
+def one_sending(network: SimNetwork) -> Generator[None]:
+    """Do not ask again for a batch that came up short while a test looks."""
+    with patch("custom_components.whoop_ble.coordinator.HISTORY_REPEAT_QUIET", 60.0):
+        yield
+
+
+@pytest.fixture
 def impatient_transfers() -> Generator[None]:
     """Abandon a transfer as soon as it is found silent."""
     with patch("custom_components.whoop_ble.coordinator.HISTORY_IDLE_TIMEOUT", 0.05):
@@ -3134,7 +3141,7 @@ async def test_an_end_marker_without_a_start_stops_the_transfer_at_once(
     assert strap.connections == 1
 
 
-async def test_a_second_end_marker_for_a_batch_is_not_acknowledged(
+async def test_a_second_end_marker_for_a_batch_is_passed_over(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:
     now = int(time.time())
@@ -3148,10 +3155,136 @@ async def test_a_second_end_marker_for_a_batch_is_not_acknowledged(
         START_MARKER,
         record_content(now - 40, steps=322),
         end_marker(TOKEN_B),
+        end_marker(TOKEN_B),
+        end_marker(TOKEN_B),
         COMPLETE_MARKER,
     ]
     coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    await settle(hass)
+
+    # Neither is acknowledged twice, and the transfer goes on.
+    assert transfer_commands(strap) == [
+        ASK_RANGE,
+        ASK_RECORDS,
+        acknowledgement(TOKEN_A),
+        acknowledgement(TOKEN_B),
+    ]
+    assert strap.acknowledged == [TOKEN_A, TOKEN_B]
+    assert state_of(hass, "sensor", "steps") == "322"
+    assert coordinator.state.counters == {
+        "sessions": 1,
+        "history_records": 2,
+        "history_batches": 2,
+    }
+
+
+async def test_an_end_marker_that_crosses_its_acknowledgement_is_passed_over(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(TOKEN_A, [record_content(now - 50, steps=321)]),
+        Batch(TOKEN_B, [record_content(now - 40, steps=322)]),
+    ]
+    # The strap repeats the end of a batch while the acknowledgement of it is
+    # on its way.
+    strap.on_acknowledge = lambda batch_token: strap.send(
+        UUID_GEN5_DATA, end_marker(batch_token)
+    )
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    await settle(hass)
+
+    assert transfer_commands(strap) == [
+        ASK_RANGE,
+        ASK_RECORDS,
+        acknowledgement(TOKEN_A),
+        acknowledgement(TOKEN_B),
+    ]
+    assert strap.batches == []
+    assert state_of(hass, "sensor", "steps") == "322"
+
+
+async def test_the_end_of_another_batch_without_a_start_is_not_passed_over(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    # The start of the second batch did not arrive. Its end follows the one
+    # that was acknowledged, and is not a repeat of it.
+    strap.script = [
+        START_MARKER,
+        record_content(now - 50, steps=321),
+        end_marker(TOKEN_A),
+        record_content(now - 40, steps=322),
+        end_marker(TOKEN_B),
+        COMPLETE_MARKER,
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(
+        lambda: coordinator.state.last_sync is not None or ABORT in strap.commands
+    )
+    await settle(hass)
+
+    assert transfer_commands(strap) == [
+        ASK_RANGE,
+        ASK_RECORDS,
+        acknowledgement(TOKEN_A),
+        ABORT,
+    ]
+    assert strap.acknowledged == [TOKEN_A]
+    assert coordinator.state.last_sync is None
+    assert state_of(hass, "sensor", "steps") == "321"
+
+
+async def test_a_repeated_end_is_passed_over_for_twenty_seconds(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.script = [
+        START_MARKER,
+        record_content(now - 50, steps=321),
+        end_marker(TOKEN_A),
+    ]
+    # The answer to the acknowledgement takes five seconds. They do not count.
+    strap.on_acknowledge = lambda _token: clock.advance(5)
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.counters.get("history_batches") == 1)
+
+    for seconds in (10, 9):
+        clock.advance(seconds)
+        strap.send(UUID_GEN5_DATA, end_marker(TOKEN_A))
+        await settle(hass)
+        assert ABORT not in strap.commands
+    clock.advance(1.5)
+    strap.send(UUID_GEN5_DATA, end_marker(TOKEN_A))
     await wait_for(lambda: ABORT in strap.commands)
+    assert strap.acknowledged == [TOKEN_A]
+
+
+@pytest.mark.usefixtures("impatient_transfers")
+async def test_a_strap_that_keeps_repeating_an_acknowledged_end_is_told_to_stop(
+    hass: HomeAssistant, network: SimNetwork, start: Start
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.script = [
+        START_MARKER,
+        record_content(now - 50, steps=321),
+        end_marker(TOKEN_A),
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: strap.acknowledged == [TOKEN_A])
+    # It does not take the acknowledgement. Its repeats must not keep the
+    # transfer going for ever: they are never far enough apart for silence.
+    for _ in range(200):
+        if ABORT in strap.commands:
+            break
+        strap.send(UUID_GEN5_DATA, end_marker(TOKEN_A))
+        await asyncio.sleep(0.01)
     await settle(hass)
 
     assert transfer_commands(strap) == [
@@ -3163,11 +3296,6 @@ async def test_a_second_end_marker_for_a_batch_is_not_acknowledged(
     assert strap.acknowledged == [TOKEN_A]
     # The batch that was acknowledged is shown.
     assert state_of(hass, "sensor", "steps") == "321"
-    assert coordinator.state.counters == {
-        "sessions": 1,
-        "history_records": 1,
-        "history_batches": 1,
-    }
     assert coordinator.state.last_sync is None
 
 
@@ -4039,6 +4167,7 @@ async def test_a_batch_that_never_arrives_whole_is_never_acknowledged(
     assert strap.connections == 1
 
 
+@pytest.mark.usefixtures("one_sending")
 @pytest.mark.parametrize(
     ("announced", "acknowledged"),
     [(3, True), (5, False), (4, False)],
@@ -4106,6 +4235,7 @@ async def test_live_samples_among_the_frames_of_a_batch_are_not_frames_of_it(
         }
 
 
+@pytest.mark.usefixtures("one_sending")
 async def test_a_live_sample_does_not_make_up_for_a_frame_that_did_not_arrive(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:
@@ -4141,6 +4271,7 @@ async def test_a_live_sample_does_not_make_up_for_a_frame_that_did_not_arrive(
     }
 
 
+@pytest.mark.usefixtures("one_sending")
 @pytest.mark.parametrize(
     ("announced", "acknowledged"),
     [(None, True), (1, False)],
@@ -4237,9 +4368,8 @@ async def test_a_silent_transfer_is_aborted_and_tried_again_in_the_same_session(
     assert coordinator.state.counters["history_records"] == 1
 
 
-@pytest.mark.usefixtures("impatient_transfers")
 async def test_a_silent_transfer_is_aborted_while_live_heart_rate_keeps_arriving(
-    hass: HomeAssistant, network: SimNetwork, start: Start
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
 ) -> None:
     strap = network.add(HistoryStrap(STRAP_ADDRESS))
     strap.stall = 0
@@ -4250,11 +4380,12 @@ async def test_a_silent_transfer_is_aborted_while_live_heart_rate_keeps_arriving
     sent = 0
     while ABORT not in strap.commands and sent < 150:
         sent += 1
+        clock.advance(HISTORY_IDLE_TIMEOUT / 5)
         strap.send_live_heart_rate(60 + sent % 5)
         await asyncio.sleep(0.02)
     assert ABORT in strap.commands
     # More than one sample arrived within the time a transfer may stay silent.
-    assert sent >= 3
+    assert sent >= 5
     assert coordinator.state.counters["heart_rate_samples"] == sent
     assert transfer_commands(strap) == [ASK_RANGE, ASK_RECORDS, ABORT]
     assert strap.acknowledged == []

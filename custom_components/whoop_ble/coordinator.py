@@ -170,7 +170,7 @@ HISTORY_CONNECTION_INTERVAL = 320
 HISTORY_CONNECTION_TIMEOUT = 600
 HISTORY_BATCH_ATTEMPTS = 8
 # A strap that is not acknowledged for a batch repeats the end marker of it
-# every two and a half seconds, four or five times, and takes no request for
+# every two and a half seconds, two to four times, and takes no request for
 # the batch until it has stopped. After this many seconds without a marker
 # the batch is asked for again.
 HISTORY_REPEAT_QUIET = 4.0
@@ -1249,6 +1249,8 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             # is to be asked for again.
             short = 0
             again = False
+            # The token of the batch acknowledged last, and when that was.
+            acknowledged: tuple[bytes, float] | None = None
             while True:
                 received = await self._async_next_marker(markers, disconnected)
                 # A transfer can take minutes; a heart rate the strap has
@@ -1278,6 +1280,15 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 marker, batch = received
                 if marker.kind == MetadataKind.BATCH_END:
                     if batch is None:
+                        if (
+                            acknowledged is not None
+                            and acknowledged[0] == marker.token
+                            and now - acknowledged[1] <= HISTORY_IDLE_TIMEOUT
+                        ):
+                            # The strap had repeated the end of this batch
+                            # before the acknowledgement reached it. It goes
+                            # on with the next one.
+                            continue
                         if self._pieces is not None and self._pieces[0] == marker.token:
                             # The strap repeats the end of a batch it is not
                             # acknowledged for. This one is asked for again
@@ -1317,6 +1328,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                         Command.ACKNOWLEDGE_HISTORY,
                         history_acknowledge_payload(marker.token),
                     )
+                    acknowledged = (marker.token, time.monotonic())
                     self.state.count("history_batches")
                     if now - started > HISTORY_MAX_DURATION:
                         await self._async_stop_transfer(link, "it took too long")

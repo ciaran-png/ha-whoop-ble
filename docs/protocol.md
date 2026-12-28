@@ -237,10 +237,13 @@ The WHOOP app repeated this every few minutes. A batch that is not
 acknowledged is sent again in the next transfer.
 
 A strap that is not acknowledged for a batch repeats the end marker of it
-every two and a half seconds, three to five times. Until it has stopped it
-answers a request for its records and sends nothing; after that, a request
-makes it send the batch again from its start marker, with the same token.
-Seen in sessions with Home Assistant on a WHOOP 5.0, firmware `50.44.1.0`.
+every two and a half seconds, two to four times in the recordings. Until it
+has stopped it answers a request for its records and sends nothing; after
+that, a request makes it send the batch again from its start marker, with the
+same token. Seen in sessions with Home Assistant on a WHOOP 5.0, firmware
+`50.44.1.0`. In a session of the app an end marker and its repeat once arrived
+together: the app acknowledged the batch once, and the strap went on with the
+next one.
 
 A batch held 9 to 93 frames in the recordings, most often 60, and the strap
 sent 60 to a phone in a fifth of a second. While the strap was off the wrist
@@ -261,7 +264,9 @@ session is open, where the adapter or proxy takes such a request, keeps the
 frames of a batch that came up short, asks for the batch again once the strap
 has stopped repeating its end marker, and acknowledges the batch when as many
 different frames are in hand as the end marker announces. A batch of which
-frames stay missing after eight sendings is left for the next transfer.
+frames stay missing after eight sendings is left for the next transfer. An end
+marker that the strap repeated before the acknowledgement reached it is passed
+over.
 
 Marker (type 49):
 

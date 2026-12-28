@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2, 2026-12-27
+
+- Reading the stored records goes on when the strap repeats the end of a batch that has just been acknowledged. A strap that has no acknowledgement yet repeats it every two and a half seconds, up to four times. Over a connection slow enough for that, the repeat was taken for the end of a batch that had never begun: the reading stopped, and went on two minutes later. No records were lost, but a strap with hours of them to hand over would not have caught up for as long as the connection stayed that slow. The repeat is now passed over.
+- The agreement with the app on the fourth night in [docs/sleep-estimate.md](docs/sleep-estimate.md) is 68 %, not 70 %. The numbers there had been worked out from records that were not rounded the way the integration reads them, and a few others move in the last digit. The estimate itself is unchanged. The records of all four nights are in the repository now, and the tests work the main numbers out from them.
+
+The trouble with the repeat was found by holding up the tests on purpose, not in a session of Home Assistant. In a recorded session of the WHOOP app it happened once: the end of a batch arrived twice, the app acknowledged it once, and the strap went on with the next batch. Tested on Home Assistant 2026.10.4 and 2026.12.3. Not run on a strap.
+
 ## 0.5.1, 2026-12-27
 
 - No more "Heart Rate Broadcast is off" when the strap has only left. Through a Bluetooth proxy, a strap whose connection drops right after it was made looks for a moment as if it offered no services at all, and that was read as the broadcast being off: a notice under Repairs, and five minutes until the next attempt. It is now taken for what it is, a lost connection, and tried again as one. In standalone mode the same moment could log that the strap offers neither WHOOP service.
