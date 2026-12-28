@@ -44,6 +44,7 @@ from custom_components.whoop_ble.protocol.const import (
     UUID_GEN5_DATA,
     UUID_GEN5_EVENTS,
     UUID_HARDWARE_REVISION,
+    UUID_MODEL_NUMBER,
     UUID_SERIAL_NUMBER,
 )
 from homeassistant.config_entries import ConfigEntryState
@@ -199,6 +200,7 @@ async def start(hass: HomeAssistant, network: SimNetwork) -> AsyncGenerator[Star
         *,
         wait: bool = True,
         relearns: bool = False,
+        connections: int = 2,
         heard: bool = True,
     ) -> WhoopCoordinator:
         if heard:
@@ -215,7 +217,7 @@ async def start(hass: HomeAssistant, network: SimNetwork) -> AsyncGenerator[Star
             strap = network.devices[STRAP_ADDRESS]
             await wait_for(
                 lambda: (
-                    strap.connections == 2
+                    strap.connections == connections
                     and entry.state is ConfigEntryState.LOADED
                     and entry.runtime_data.state.connected
                 )
@@ -2246,6 +2248,22 @@ async def test_without_a_strap_service_nothing_is_written_and_a_warning_logged(
         for message in warnings
     )
     assert state_of(hass, "binary_sensor", "connected") == "off"
+
+
+async def test_a_strap_that_leaves_before_its_generation_is_known_is_tried_again(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Its services are gone with the connection, which is not offering none."""
+    strap = network.add(SimStrap(STRAP_ADDRESS))
+    strap.drops_while_reading = UUID_MODEL_NUMBER
+    entry = standalone_entry(generation=None)
+    coordinator = await start(entry, relearns=True, connections=3)
+    assert coordinator.state.connected
+    assert entry.data[CONF_GENERATION] == 5
+    assert "offers neither WHOOP strap service" not in caplog.text
 
 
 async def test_a_strap_of_unknown_generation_learns_it_and_the_entry_reloads(

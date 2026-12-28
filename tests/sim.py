@@ -238,6 +238,9 @@ class FakeClient:
             raise BleakError("Setting the connection parameters failed")
 
     async def read_gatt_char(self, uuid: str) -> bytearray:
+        if self._device.drops_while_reading == uuid:
+            self._device.drops_while_reading = None
+            self._device.drop()
         self._require_connection()
         return bytearray(self._device.read(uuid))
 
@@ -282,6 +285,8 @@ class FakeClient:
     def _closed(self) -> None:
         if self.is_connected:
             self.is_connected = False
+            # As a proxy's client does.
+            self.services = _Services({})
             if self in self._device.clients:
                 self._device.clients.remove(self)
             if self._on_disconnect is not None:
@@ -308,6 +313,8 @@ class SimDevice:
         self.connection_params: list[tuple[int, int, int, int]] = []
         self.refuses_connection_params = False
         self.values: dict[str, bytes] = {}
+        # The characteristic whose next read ends with the connection dropping.
+        self.drops_while_reading: str | None = None
 
     @property
     def paired_only(self) -> tuple[str, ...]:

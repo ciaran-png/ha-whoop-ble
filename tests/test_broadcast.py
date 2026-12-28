@@ -784,6 +784,39 @@ async def test_strap_without_heart_rate_service(
     assert_never_written(strap)
 
 
+@pytest.mark.parametrize(
+    "uuid", [UUID_MODEL_NUMBER, UUID_FIRMWARE_REVISION, UUID_BATTERY_LEVEL]
+)
+async def test_strap_that_leaves_during_the_first_reads(
+    hass: HomeAssistant,
+    strap: WatchedStrap,
+    pauses: list[float],
+    uuid: str,
+) -> None:
+    """A strap that went out of reach has not turned its broadcast off.
+
+    The proxy has forgotten its services by then, and an empty list says
+    nothing about what the strap offers.
+    """
+    notices = async_capture_events(hass, ir.EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED)
+    strap.drops_while_reading = uuid
+    inject_service_info(hass, STRAP_BROADCAST_SERVICE_INFO)
+    entry = strap_entry()
+    await setup_entry(hass, entry)
+    coordinator = entry.runtime_data
+
+    await wait_for(lambda: coordinator.state.connected)
+    assert len(strap.sessions) == 2
+    # It is tried again as after any lost connection, not after the long wait
+    # for someone to turn the broadcast on, and with the services it had.
+    assert pauses == [0.01]
+    assert strap.caches_cleared == 0
+    assert coordinator.state.heart_rate_service is True
+    assert [event.data for event in notices] == []
+    strap.send_heart_rate_measurement(72)
+    assert hass.states.get(HEART_RATE).state == "72"
+
+
 async def test_connection_refusals_back_off_and_recover(
     hass: HomeAssistant, strap: WatchedStrap, pauses: list[float]
 ) -> None:

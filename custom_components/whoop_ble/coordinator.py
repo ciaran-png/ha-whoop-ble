@@ -614,6 +614,16 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         if self._link is not None:
             self._link.fail_pending("The strap disconnected")
 
+    @staticmethod
+    def _require_link(client: BleakClient, disconnected: asyncio.Event) -> None:
+        """Raise if the strap has disconnected.
+
+        A proxy forgets the services of a device whose connection dropped. Read
+        after that, the empty list looks like a strap that offers nothing.
+        """
+        if disconnected.is_set() or not client.is_connected:
+            raise BleakError("The strap disconnected before it was used")
+
     async def _async_forget_services(self, client: BleakClient) -> None:
         """Have the strap's services read afresh at the next connection.
 
@@ -876,6 +886,8 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         has_heart_rate = (
             client.services.get_characteristic(UUID_HEART_RATE_MEASUREMENT) is not None
         )
+        if not has_heart_rate:
+            self._require_link(client, disconnected)
         state.heart_rate_service = has_heart_rate
         self._async_report_broadcast(has_heart_rate)
         if not has_heart_rate:
@@ -1015,6 +1027,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         """Talk to the strap directly until it disconnects."""
         generation = self.state.generation
         if generation is None:
+            self._require_link(client, disconnected)
             _LOGGER.warning(
                 "%s offers neither WHOOP strap service; nothing to talk to",
                 self.state.name,

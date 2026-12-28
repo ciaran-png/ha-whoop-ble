@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1, 2026-12-27
+
+- No more "Heart Rate Broadcast is off" when the strap has only left. Through a Bluetooth proxy, a strap whose connection drops right after it was made looks for a moment as if it offered no services at all, and that was read as the broadcast being off: a notice under Repairs, and five minutes until the next attempt. It is now taken for what it is, a lost connection, and tried again as one. In standalone mode the same moment could log that the strap offers neither WHOOP service.
+
+Seen on a WHOOP 5.0 whose wearer walked out of the house. Tested on Home Assistant 2026.10.4 and 2026.12.3.
+
 ## 0.5.0, 2026-12-27
 
 - Sleep stages are worked out a new way. Until now twenty limits decided them, and where a sleep began and ended. They were chosen on two nights of one wearer, and on two nights of a second wearer they did not hold: the four stages agreed with the app in 53 % and 54 % of half minutes, and far too much was called light sleep. Now each half minute is placed by its rank within the night, so a heart that is faster all night, or a sleeper who moves more all night, does not shift the stages. They agree with the app in 71 % and 70 % of half minutes on the second wearer's nights, and in 81 % and 72 % on the first's, where 0.4.1 had 78 % and 74 %. These are the nights it was made with. Asleep or awake agrees on average as often as before.
