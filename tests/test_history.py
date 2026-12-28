@@ -41,6 +41,7 @@ from custom_components.whoop_ble.const import (
     StoredRecords,
 )
 from custom_components.whoop_ble.coordinator import (
+    CLOCK_SETTLING_TIME,
     HISTORY_BATCH_ATTEMPTS,
     HISTORY_CONNECTION_INTERVAL,
     HISTORY_CONNECTION_TIMEOUT,
@@ -68,8 +69,14 @@ from custom_components.whoop_ble.protocol.const import (
     UUID_GEN5_DATA,
     UUID_GEN5_EVENTS,
 )
+from custom_components.whoop_ble.sleep import SleepTracker
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_FINAL_WRITE,
+    EVENT_STATE_CHANGED,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -85,7 +92,7 @@ from .common import (
     wait_for,
 )
 from .helpers import MockConfigEntry, async_capture_events, async_fire_time_changed
-from .nights import SHORT_NIGHT, contents, deep, light, lying_still, night
+from .nights import SHORT_NIGHT, contents, deep, light, lying_still, night, up_and_about
 from .sim import (
     Batch,
     EventId,
@@ -450,12 +457,14 @@ class Clock:
 
     def __init__(self) -> None:
         self.ahead = 0.0
+        # By how much the time of day is off.
+        self.wrong = 0.0
 
     def monotonic(self) -> float:
         return time.monotonic() + self.ahead
 
     def time(self) -> float:
-        return time.time() + self.ahead
+        return time.time() + self.ahead + self.wrong
 
     def advance(self, seconds: float) -> None:
         """Let ``seconds`` pass at once."""
@@ -473,6 +482,13 @@ def clock() -> Generator[Clock]:
         ),
     ):
         yield moved
+
+
+@pytest.fixture
+def settled_clock() -> Generator[None]:
+    """Have Home Assistant up for long enough to trust its own clock."""
+    with patch("custom_components.whoop_ble.coordinator.CLOCK_SETTLING_TIME", -1.0):
+        yield
 
 
 @pytest.fixture
@@ -1192,6 +1208,7 @@ async def test_the_newest_reading_of_a_transfer_is_the_one_shown(
     assert strap.acknowledged == [TOKEN_A, TOKEN_B]
 
 
+@pytest.mark.usefixtures("settled_clock")
 async def test_a_reading_stamped_in_the_future_is_not_shown(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:
@@ -1325,6 +1342,7 @@ async def test_the_records_of_a_night_are_shown_transfer_by_transfer(
 # --- The estimate of sleep ---------------------------------------------------
 
 SLEEP_STORE = "whoop_ble.sleep."
+NIGHT_STORE = "whoop_ble.night."
 LAST_SLEEP_SENSORS = (
     "sleep_start",
     "sleep_end",
@@ -1375,24 +1393,26 @@ async def test_a_night_of_records_gives_the_last_sleep(
     await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
 
     # Lying down for a quarter of an hour, then asleep for an hour and a half:
-    # half an hour each of light, deep and light sleep.
-    assert state_of(hass, "sensor", "sleep_start") == moment(first + 15 * 60).isoformat(
+    # half an hour each of light, deep and light sleep. The heart was coming
+    # down for two minutes before that.
+    assert state_of(hass, "sensor", "sleep_start") == moment(first + 13 * 60).isoformat(
         timespec="seconds"
     )
     assert state_of(hass, "sensor", "sleep_end") == moment(first + 105 * 60).isoformat(
         timespec="seconds"
     )
-    assert state_of(hass, "sensor", "sleep_duration") == "90"
-    assert state_of(hass, "sensor", "sleep_light") == "63"
-    assert state_of(hass, "sensor", "sleep_deep") == "27"
-    assert state_of(hass, "sensor", "sleep_rem") == "0"
+    # 64.5 and 27.5 minutes, in whole ones.
     assert state_of(hass, "sensor", "sleep_awake") == "0"
-    assert state_of(hass, "sensor", "sleep_time_in_bed") == "90"
-    assert state_of(hass, "sensor", "sleep_restorative") == "27"
+    assert state_of(hass, "sensor", "sleep_light") == "64"
+    assert state_of(hass, "sensor", "sleep_deep") == "28"
+    assert state_of(hass, "sensor", "sleep_rem") == "0"
+    assert state_of(hass, "sensor", "sleep_duration") == "92"
+    assert state_of(hass, "sensor", "sleep_time_in_bed") == "92"
+    assert state_of(hass, "sensor", "sleep_restorative") == "28"
     assert float(state_of(hass, "sensor", "sleep_efficiency")) == 100.0
     assert state_of(hass, "sensor", "sleep_wake_events") == "0"
     assert float(state_of(hass, "sensor", "resting_heart_rate")) == 58.0
-    assert float(state_of(hass, "sensor", "sleep_hrv")) == pytest.approx(66.6, abs=0.5)
+    assert float(state_of(hass, "sensor", "sleep_hrv")) == pytest.approx(20.8, abs=0.2)
     assert float(state_of(hass, "sensor", "respiratory_rate")) == pytest.approx(
         15.0, abs=0.1
     )
@@ -1400,7 +1420,7 @@ async def test_a_night_of_records_gives_the_last_sleep(
         95.8, abs=0.1
     )
     assert float(state_of(hass, "sensor", "sleep_skin_temperature")) == pytest.approx(
-        34.7, abs=0.05
+        34.8, abs=0.05
     )
     # The wearer has been up for 25 minutes: no stage.
     assert state_of(hass, "sensor", "sleep_stage") == "unknown"
@@ -1415,9 +1435,9 @@ async def test_a_night_of_records_gives_the_last_sleep(
     await hass.async_block_till_done()
     kept = hass_storage[key]["data"]
     assert kept == coordinator.state.last_sleep.as_dict()
-    assert kept["start"] == first + 15 * 60
+    assert kept["start"] == first + 13 * 60
     assert kept["end"] == first + 105 * 60
-    assert kept["minutes"] == {"awake": 0.0, "light": 63.0, "deep": 27.0, "rem": 0.0}
+    assert kept["minutes"] == {"awake": 0.0, "light": 64.5, "deep": 27.5, "rem": 0.0}
     assert kept["wake_events"] == 0
     assert "stages" not in kept
     assert coordinator.state.last_sleep.stages == ()
@@ -1472,12 +1492,239 @@ async def test_removing_the_strap_forgets_its_last_sleep(
     await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
     async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(seconds=2))
     await hass.async_block_till_done()
-    key = SLEEP_STORE + entry.entry_id
-    assert key in hass_storage
+    keys = {SLEEP_STORE + entry.entry_id, NIGHT_STORE + entry.entry_id}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert keys <= set(hass_storage)
 
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
+    assert not keys & set(hass_storage)
+
+
+async def test_a_restart_in_the_night_does_not_cut_it_in_two(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    clock: Clock,
+    hass_storage: dict[str, Any],
+) -> None:
+    """The strap does not send again what it was told has arrived."""
+    first = int(time.time()) - 61 * 60
+    first -= first % 600
+    batches = in_batches(contents(night(first, SHORT_NIGHT)))
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    # The hour until now, and then Home Assistant is restarted.
+    strap.batches = batches[:12]
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+    assert coordinator.state.last_sleep is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    kept = hass_storage[NIGHT_STORE + entry.entry_id]["data"]
+    assert len(kept["epochs"]) == 120
+
+    # Seventy minutes later the strap has the rest of the night.
+    clock.advance(70 * 60)
+    strap.batches = batches[12:]
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    again = entry.runtime_data
+    assert again is not coordinator
+    await wait_for(lambda: again.state.last_sleep is not None, timeout=60)
+    assert again.state.last_sleep.start == first + 13 * 60
+    assert again.state.last_sleep.end == first + 105 * 60
+    assert again.state.last_sleep.missing_minutes == 0
+
+
+async def test_the_night_so_far_is_written_every_ten_minutes(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+) -> None:
+    now = int(time.time())
+    _, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    # A quarter of an hour of records.
+    strap.batches = batches[-3:]
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+    key = NIGHT_STORE + entry.entry_id
+    async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(minutes=9))
+    await hass.async_block_till_done()
     assert key not in hass_storage
+    async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(minutes=11))
+    await hass.async_block_till_done()
+    assert coordinator.sleep is not None
+    assert hass_storage[key]["data"]["epochs"][-1][0] == coordinator.sleep._newest
+
+
+async def test_hours_of_records_are_written_at_once(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+) -> None:
+    """The strap was told they arrived, so a power cut would lose them all."""
+    now = int(time.time())
+    _, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = list(batches)
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+    async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(seconds=2))
+    await hass.async_block_till_done()
+    assert coordinator.sleep is not None
+    kept = hass_storage[NIGHT_STORE + entry.entry_id]["data"]["epochs"]
+    assert kept[-1][0] == coordinator.sleep._newest
+    assert len(kept) == len(coordinator.sleep._epochs) > 200
+
+
+async def test_hours_of_records_are_written_while_the_rest_comes_in(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+) -> None:
+    """A night away takes a quarter of an hour to read."""
+    now = int(time.time())
+    first, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    # The strap falls silent with its fifth batch: twenty minutes are here.
+    strap.batches = list(batches)
+    strap.stall = 4
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: len(strap.acknowledged) == 4)
+    key = NIGHT_STORE + entry.entry_id
+    assert key not in hass_storage
+    async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(seconds=2))
+    await hass.async_block_till_done()
+    assert coordinator.state.last_sync is None
+    kept = hass_storage[key]["data"]["epochs"]
+    assert (kept[0][0], len(kept)) == (first // 30, 40)
+
+
+async def test_what_comes_in_after_the_night_was_written_waits_to_be_written(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    clock: Clock,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Home Assistant writes what waits when it stops."""
+    now = int(time.time())
+    _, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = batches[:2]
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    first_sync = coordinator.state.last_sync
+    async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(minutes=11))
+    await hass.async_block_till_done()
+    key = NIGHT_STORE + entry.entry_id
+    assert len(hass_storage[key]["data"]["epochs"]) == 20
+
+    strap.batches = batches[2:3]
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync != first_sync)
+    assert len(hass_storage[key]["data"]["epochs"]) == 20
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await hass.async_block_till_done()
+    assert len(hass_storage[key]["data"]["epochs"]) == 30
+
+
+async def test_a_sleep_that_has_just_ended_is_there_after_a_reload(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+) -> None:
+    """It is written a second later, which a reload or a removal does not wait for."""
+    now = int(time.time())
+    _, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = list(batches)
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sleep is not None, timeout=60)
+    key = SLEEP_STORE + entry.entry_id
+    assert key not in hass_storage
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert hass_storage[key]["data"] == coordinator.state.last_sleep.as_dict()
+    assert entry.runtime_data is not coordinator
+    assert entry.runtime_data.state.last_sleep == coordinator.state.last_sleep
+
+
+async def test_nothing_of_a_strap_comes_back_after_it_was_removed(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+) -> None:
+    now = int(time.time())
+    _, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = list(batches)
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sleep is not None, timeout=60)
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    for later in (dt.timedelta(seconds=2), dt.timedelta(minutes=12)):
+        async_fire_time_changed(hass, dt_util.utcnow() + later)
+        await hass.async_block_till_done()
+        assert not [key for key in hass_storage if key.startswith("whoop_ble.")]
+
+
+async def test_a_last_sleep_of_a_clock_that_was_ahead_is_replaced(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+) -> None:
+    """One that seems to have ended after now would otherwise stay until then."""
+    now = int(time.time())
+    first, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = list(batches)
+    entry = reading_entry()
+    minutes = {"awake": 5.0, "light": 60.0, "deep": 20.0, "rem": 0.0}
+    hass_storage[SLEEP_STORE + entry.entry_id] = {
+        "version": 1,
+        "key": SLEEP_STORE + entry.entry_id,
+        "data": {"start": now + 40 * 3600, "end": now + 42 * 3600, "minutes": minutes},
+    }
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+    assert coordinator.state.last_sleep is not None
+    assert coordinator.state.last_sleep.end == first + 105 * 60
+
+
+@pytest.mark.parametrize("ahead", [10, 48, 24 * 400])
+async def test_a_kept_night_of_a_clock_that_was_ahead_does_not_keep_the_next_one_out(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    hass_storage: dict[str, Any],
+    ahead: int,
+) -> None:
+    now = int(time.time())
+    wrong = SleepTracker()
+    wrong.add_many(night(now + ahead * 3600, [up_and_about(20)]))
+    entry = reading_entry()
+    key = NIGHT_STORE + entry.entry_id
+    hass_storage[key] = {"version": 1, "key": key, "data": wrong.as_dict()}
+    first, batches = short_night_ending(now)
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = list(batches)
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sync is not None, timeout=60)
+    assert coordinator.state.last_sleep is not None
+    assert coordinator.state.last_sleep.end == first + 105 * 60
+    assert coordinator.sleep is not None
+    assert coordinator.sleep.newest < now
 
 
 async def test_the_stage_of_a_sleep_that_is_going_on_is_shown(
@@ -1799,6 +2046,7 @@ async def test_with_live_heart_rate_the_heart_rate_of_the_record_is_not_used(
 # --- Records and events with a wrong time, and too many events --------------
 
 
+@pytest.mark.usefixtures("settled_clock")
 @pytest.mark.parametrize(
     ("ahead", "newest"),
     [(MAX_CLOCK_AHEAD - 60, True), (MAX_CLOCK_AHEAD + 180, False), (86400, False)],
@@ -1841,6 +2089,7 @@ async def test_a_record_stamped_in_the_future_is_never_the_newest(
         assert coordinator.state.last_record == moment(now - 5)
 
 
+@pytest.mark.usefixtures("settled_clock")
 async def test_a_batch_of_nothing_but_future_records_is_acknowledged_all_the_same(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:
@@ -1865,6 +2114,73 @@ async def test_a_batch_of_nothing_but_future_records_is_acknowledged_all_the_sam
     assert coordinator.state.last_record is None
     assert state_of(hass, "sensor", "steps") == "unknown"
     assert state_of(hass, "sensor", "heart_rate") == "unknown"
+
+
+@pytest.mark.parametrize("ahead", ["a record", "an event"])
+async def test_what_is_ahead_of_a_clock_that_may_be_behind_stays_on_the_strap(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock, ahead: str
+) -> None:
+    """After a power cut a machine without a battery clock starts in the past."""
+    behind = 3 * 3600
+    now = int(time.time())
+    clock.wrong = -behind
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    last = (
+        record_content(now - 60, steps=300)
+        if ahead == "a record"
+        else event_content(EventId.WRIST_ON, now - 60)
+    )
+    strap.batches = [
+        Batch(TOKEN_A, [record_content(now - behind - 60, steps=100)]),
+        Batch(TOKEN_B, [record_content(now - behind - 30, steps=200), last]),
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: ("abort", b"") in strap.journal)
+    await settle(hass)
+
+    # What is not ahead was taken. The rest waits, and is asked for again.
+    assert strap.acknowledged == [TOKEN_A]
+    assert state_of(hass, "sensor", "steps") == "100"
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: strap.journal.count(("abort", b"")) == 2)
+    assert strap.acknowledged == [TOKEN_A]
+    given = [payload for command, payload in strap.commands if command == SET_CLOCK]
+    assert len(given) == 1
+
+    # The right time comes from the network. The strap is given it at once.
+    clock.wrong = 0.0
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    assert strap.acknowledged == [TOKEN_A, TOKEN_B]
+    assert state_of(hass, "sensor", "steps") == (
+        "300" if ahead == "a record" else "200"
+    )
+    given = [payload for command, payload in strap.commands if command == SET_CLOCK]
+    assert len(given) == 2
+    wrong, right = (struct.unpack_from("<I", payload)[0] for payload in given)
+    assert right - wrong == pytest.approx(behind + 2 * HISTORY_INTERVAL, abs=30)
+
+
+async def test_what_is_ahead_of_the_clock_for_long_does_not_block_the_strap(
+    hass: HomeAssistant, network: SimNetwork, start: Start, clock: Clock
+) -> None:
+    """Then it was the clock of the strap that was wrong."""
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(TOKEN_A, [record_content(now + 7200, steps=9000)]),
+        Batch(TOKEN_B, [record_content(now - 5, steps=105)]),
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: ("abort", b"") in strap.journal)
+    clock.advance(CLOCK_SETTLING_TIME - 60)
+    await wait_for(lambda: strap.journal.count(("abort", b"")) == 2)
+    assert strap.acknowledged == []
+
+    clock.advance(HISTORY_INTERVAL + 1)
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+    assert strap.acknowledged == [TOKEN_A, TOKEN_B]
+    assert state_of(hass, "sensor", "steps") == "105"
 
 
 async def test_only_the_last_events_of_a_batch_are_kept(
@@ -2524,6 +2840,7 @@ async def test_two_stored_events_of_one_kind_in_one_second_both_count(
     assert event_states(hass) == dict.fromkeys(EVENT_SENSORS, last)
 
 
+@pytest.mark.usefixtures("settled_clock")
 async def test_stored_events_stamped_in_the_future_are_ignored_and_block_nothing(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:
@@ -2586,6 +2903,7 @@ async def test_stored_events_stamped_in_the_future_are_ignored_and_block_nothing
     assert coordinator.state.counters["double_taps"] == 2
 
 
+@pytest.mark.usefixtures("settled_clock")
 @pytest.mark.parametrize(
     ("ahead", "applied"),
     [(MAX_CLOCK_AHEAD - 60, True), (MAX_CLOCK_AHEAD + 180, False)],

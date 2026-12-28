@@ -16,9 +16,11 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import ATTR_PULSES, DEFAULT_BUZZ_PULSES, DOMAIN, SERVICE_BUZZ
 from .coordinator import (
+    NIGHT_STORE_VERSION,
     SLEEP_STORE_VERSION,
     WhoopConfigEntry,
     WhoopCoordinator,
+    night_store_key,
     sleep_store_key,
 )
 from .protocol import DeviceKind
@@ -94,6 +96,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: WhoopConfigEntry) -> bo
 
 async def async_remove_entry(hass: HomeAssistant, entry: WhoopConfigEntry) -> None:
     """Forget what was kept of a device that is removed."""
-    await Store[dict](
-        hass, SLEEP_STORE_VERSION, sleep_store_key(entry.entry_id)
-    ).async_remove()
+    for version, key in (
+        (SLEEP_STORE_VERSION, sleep_store_key(entry.entry_id)),
+        (NIGHT_STORE_VERSION, night_store_key(entry.entry_id)),
+    ):
+        await Store[dict](hass, version, key).async_remove()

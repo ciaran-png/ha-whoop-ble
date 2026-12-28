@@ -1,21 +1,24 @@
 """Made-up nights of stored records, for the tests of the sleep estimate.
 
-A night is a list of phases. Each phase gives the wearer a heart whose beat
-intervals swing fast (with the breath, every four seconds) and slow (once a
-minute) by set amounts, a body that moves or lies still, and the state the
-strap's own flag shows. How the estimate tells the stages apart is the
-balance of the two swings, so a phase is fully described by them:
+A night is a list of phases. Each phase gives the wearer a heart that beats at
+a pace, whose rate goes up and down over some seconds by a set amount, and
+whose beat intervals swing fast (with the breath, every four seconds) and slow
+(once a minute) by set amounts; a body that moves or lies still; and the state
+the strap's own flag shows. The estimate goes by these four, and the phases
+have about the values the stages of the recorded nights have:
 
-==========  =====  ====  ====  ========================================
-phase       beat   fast  slow  slow swings over beat-to-beat ones
-==========  =====  ====  ====  ========================================
-light       1030    20    45   about 1.7: neither settled nor unsettled
-deep        1150    60     5   about 0.6: the beat-to-beat swings lead
-rem          940    10    80   about 5: the slow swings lead
-==========  =====  ====  ====  ========================================
+==========  ====  ======  =============================  ========
+phase       rate  wobble  slow over beat-to-beat swings  movement
+==========  ====  ======  =============================  ========
+light       58    2 bpm   about 1.7                      0.04 g
+deep        55    1 bpm   about 0.9                      0.012 g
+rem         64    4 bpm   about 2.3                      0.03 g
+awake       72    4 bpm   about 2.3                      0.02 g
+==========  ====  ======  =============================  ========
 """
 
 from dataclasses import dataclass
+from functools import lru_cache
 import math
 
 from custom_components.whoop_ble.protocol.const import REST_STATE_LABELS
@@ -26,6 +29,8 @@ from .sim import record_content
 # The breath the fast swing follows: every four seconds, fifteen a minute.
 BREATH_SECONDS = 4.0
 SLOW_SECONDS = 60.0
+# The wave the heart rate goes up and down in.
+WOBBLE_SECONDS = 25.0
 
 
 @dataclass(frozen=True)
@@ -38,14 +43,14 @@ class Phase:
     beat: int = 1030
     fast: int = 20
     slow: int = 45
+    # Beats a minute by which the rate spreads around its middle.
+    wobble: float = 2.0
     # Whether the strap has beat intervals to send: it has none in motion.
     intervals: bool = True
-    movement: float = 0.008
+    movement: float = 0.04
     # The wearer turns over at the start of every minute.
     turning: bool = False
     skin: float = 34.5
-    # Degrees a minute by which the skin warms through the phase.
-    warming: float = 0.0
     # A blood oxygen reading in the first half minute of every twentieth.
     oxygen: int | None = None
 
@@ -65,7 +70,16 @@ def up_and_about(minutes: float) -> Phase:
 
 def lying_still(minutes: float, rest_state: str = "still") -> Phase:
     """Return the wearer in bed, awake, with a heart that has not come down."""
-    return Phase(minutes, rest_state, beat=830, fast=15, slow=30, skin=33.0)
+    return Phase(
+        minutes,
+        rest_state,
+        beat=830,
+        fast=15,
+        slow=40,
+        wobble=4.0,
+        movement=0.02,
+        skin=33.0,
+    )
 
 
 def light(minutes: float, rest_state: str = "sleep") -> Phase:
@@ -74,28 +88,60 @@ def light(minutes: float, rest_state: str = "sleep") -> Phase:
 
 
 def deep(minutes: float) -> Phase:
-    """Return deep sleep: a slow, even heart, and a wrist that warms."""
-    return Phase(minutes, "sleep", beat=1150, fast=60, slow=5, oxygen=95, warming=0.04)
+    """Return deep sleep: a slow, even heart, and a wrist that lies still."""
+    return Phase(
+        minutes,
+        "sleep",
+        beat=1090,
+        fast=45,
+        slow=40,
+        wobble=1.0,
+        movement=0.012,
+        skin=35.5,
+        oxygen=95,
+    )
 
 
 def rem(minutes: float) -> Phase:
     """Return REM sleep."""
-    return Phase(minutes, "sleep", beat=940, fast=10, slow=80, oxygen=97)
+    return Phase(
+        minutes,
+        "sleep",
+        beat=940,
+        fast=20,
+        slow=60,
+        wobble=4.0,
+        movement=0.03,
+        oxygen=97,
+    )
 
 
 def stirring(minutes: float) -> Phase:
     """Return the wearer awake in bed and moving."""
-    return Phase(minutes, "up", beat=860, intervals=False, movement=0.3, turning=True)
+    return Phase(
+        minutes,
+        "up",
+        beat=860,
+        wobble=6.0,
+        intervals=False,
+        movement=0.3,
+        turning=True,
+    )
 
 
 def night(start: int, phases: list[Phase]) -> list[HistoryRecord]:
     """Return one record a second for the phases, from ``start`` on."""
+    return list(_night(start, tuple(phases)))
+
+
+@lru_cache(maxsize=8)
+def _night(start: int, phases: tuple[Phase, ...]) -> tuple[HistoryRecord, ...]:
     records: list[HistoryRecord] = []
     second = start
     # When the next beat falls, in seconds from the start.
     next_beat = 0.0
     for phase in phases:
-        for into in range(round(phase.minutes * 60)):
+        for _ in range(round(phase.minutes * 60)):
             elapsed = second - start
             beats: list[int] = []
             while next_beat < elapsed + 1:
@@ -119,19 +165,24 @@ def night(start: int, phases: list[Phase]) -> list[HistoryRecord]:
                 HistoryRecord(
                     index=elapsed + 1,
                     timestamp=second,
-                    heart_rate=round(60000 / phase.beat),
+                    heart_rate=round(
+                        60000 / phase.beat
+                        + phase.wobble
+                        * math.sqrt(2)
+                        * math.sin(2 * math.pi * elapsed / WOBBLE_SECONDS)
+                    ),
                     rr_intervals_ms=tuple(beats[:4]) if phase.intervals else (),
                     movement_g=phase.movement,
                     gravity_g=gravity,
                     steps=0,
                     activity="still",
-                    skin_temperature_c=round(phase.skin + phase.warming * into / 60, 2),
+                    skin_temperature_c=phase.skin,
                     rest_state=phase.rest_state,
                     blood_oxygen=phase.oxygen if measuring else None,
                 )
             )
             second += 1
-    return records
+    return tuple(records)
 
 
 # A night of about seven hours in bed: 25 minutes to fall asleep, three

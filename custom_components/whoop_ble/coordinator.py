@@ -126,13 +126,35 @@ MAX_UNANSWERED_COMMANDS = 3
 # A stored event stamped further ahead of the clock than this many seconds
 # was stored while the strap's clock was wrong.
 MAX_CLOCK_AHEAD = 120
+# A machine without a battery clock starts with an old time and gets the right
+# one from the network a little later. For this many seconds after a start,
+# what seems to be ahead of the clock stays on the strap: told that it has
+# arrived, the strap would not send it again.
+CLOCK_SETTLING_TIME = 900.0
+# Half minutes of sleep further ahead of the clock than this many seconds came
+# in while it was wrong. They would keep out what the strap records now.
+SLEEP_MAX_AHEAD = 6 * 3600
 # Where the last sleep that ended is kept, per strap.
 SLEEP_STORE_VERSION = 1
+# Where the half minutes of a sleep that is going on are kept, and the seconds
+# after which what came in is written. It is also written when Home Assistant
+# stops, so only a power cut loses some. After time away hours of records come
+# in at once, and the strap does not send them again: they are written each
+# time this many are there, one a second, while the rest still comes in.
+NIGHT_STORE_VERSION = 1
+NIGHT_SAVE_INTERVAL = 600.0
+NIGHT_SAVE_RECORDS = 1200
+SOON = 1.0
 
 
 def sleep_store_key(entry_id: str) -> str:
     """Return the name of the file that keeps a strap's last sleep."""
     return f"{DOMAIN}.sleep.{entry_id}"
+
+
+def night_store_key(entry_id: str) -> str:
+    """Return the name of the file that keeps a sleep that is going on."""
+    return f"{DOMAIN}.night.{entry_id}"
 
 
 # Events kept from one batch. The strap stores far fewer in the time between
@@ -281,6 +303,14 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         self._sleep_store: Store[dict[str, Any]] = Store(
             hass, SLEEP_STORE_VERSION, sleep_store_key(entry.entry_id)
         )
+        # And what a sleep that is going on is made of, now and then.
+        self._night_store: Store[dict[str, Any]] = Store(
+            hass, NIGHT_STORE_VERSION, night_store_key(entry.entry_id)
+        )
+        # When that will be written, if it is waiting to be, and the records
+        # taken in since it last was.
+        self._night_save_at: float | None = None
+        self._night_unsaved = 0
         # What the strap recorded while Home Assistant could not hear it is
         # written into the history of the entities: see backfill.py.
         self.backfill: Backfill | None = (
@@ -295,6 +325,9 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         )
 
         self._hrv = RollingRmssd()
+        self._made_at = time.monotonic()
+        # How far the clock the strap was given is from one that never jumps.
+        self._clock_given: float | None = None
         self._task: asyncio.Task[None] | None = None
         self._stopping = False
         self._seen = asyncio.Event()
@@ -437,11 +470,12 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
     # --- Life cycle ------------------------------------------------------
 
     async def async_load(self) -> None:
-        """Bring back the last sleep that was kept."""
+        """Bring back the last sleep that was kept, and the one going on."""
         if self.sleep is not None:
             self.state.last_sleep = SleepSummary.from_dict(
                 await self._sleep_store.async_load()
             )
+            self.sleep = SleepTracker.from_dict(await self._night_store.async_load())
 
     @callback
     def async_start(self) -> None:
@@ -488,6 +522,12 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+        if self.sleep is not None:
+            # At once: a write left waiting would come after a reload has read
+            # the file, or after the entry was removed.
+            if self.state.last_sleep is not None:
+                await self._sleep_store.async_save(self.state.last_sleep.as_dict())
+            await self._night_store.async_save(self.sleep.as_dict())
         # The notices are about a session that no longer exists.
         for notice in ("heart_rate_broadcast_off", "pairing_refused"):
             ir.async_delete_issue(
@@ -1049,10 +1089,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             state.serial = hello.serial or state.serial
             state.firmware_version = hello.firmware
             self._async_update_device_registry()
-        # The strap stamps its events and records with this clock.
-        await self._async_optional(
-            link, Command.SET_CLOCK, set_clock_payload(int(time.time()))
-        )
+        await self._async_set_clock(link)
         worn = await self._async_optional(link, Command.GET_BODY_STATUS, b"\x01")
         if worn is not None:
             state.worn = parse_body_status(worn)
@@ -1062,6 +1099,13 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         if pack is not None:
             self.powerpack_info = parse_powerpack_info(pack)
         await self._async_optional(link, Command.SEND_EVENTS, b"\x01")
+
+    async def _async_set_clock(self, link: StrapLink) -> None:
+        """Give the strap the time. It stamps its events and records with it."""
+        self._clock_given = time.time() - time.monotonic()
+        await self._async_optional(
+            link, Command.SET_CLOCK, set_clock_payload(int(time.time()))
+        )
 
     async def _async_hello(self, link: StrapLink) -> CommandReply:
         """Open the session, with the newest revision the strap accepts.
@@ -1111,6 +1155,12 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 # The link is up but the strap has stopped answering.
                 raise CommandTimeoutError("The strap stopped answering commands")
             now = time.monotonic()
+            if (
+                self._clock_given is not None
+                and abs(time.time() - now - self._clock_given) > MAX_CLOCK_AHEAD
+            ):
+                # The clock was put right after the strap was given the time.
+                await self._async_set_clock(link)
             if self.reads_stored_records and now >= next_history:
                 await self._async_read_stored_records(link, disconnected)
                 next_history = time.monotonic() + HISTORY_INTERVAL
@@ -1244,6 +1294,11 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                         self.state.count("history_pieced_batches")
                     short = 0
                     self._pieces = None
+                    if self._async_waits_for_clock(batch):
+                        await self._async_stop_transfer(
+                            link, "a batch is ahead of the clock"
+                        )
+                        break
                     self._async_take_batch(batch)
                     await link.request(
                         Command.ACKNOWLEDGE_HISTORY,
@@ -1290,6 +1345,28 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         await self._async_optional(link, Command.ABORT_HISTORY, b"\x00")
 
     @callback
+    def _async_waits_for_clock(self, batch: _Batch) -> bool:
+        """Return whether a batch is from ahead of a clock that may yet be put right.
+
+        Later on it is the clock of the strap that was wrong, and the batch is
+        taken without what is stamped so.
+        """
+        if time.monotonic() - self._made_at > CLOCK_SETTLING_TIME:
+            return False
+        latest = time.time() + MAX_CLOCK_AHEAD
+        for packet in batch.packets.values():
+            stored = (
+                parse_event(packet)
+                if packet.packet_type == PacketType.EVENT
+                else parse_history_record(packet)
+                if packet.packet_type == PacketType.HISTORICAL_DATA
+                else None
+            )
+            if stored is not None and stored.timestamp > latest:
+                return True
+        return False
+
+    @callback
     def _async_take_batch(self, batch: _Batch) -> None:
         """Take in a batch that is whole, before it is acknowledged."""
         events: list[StrapEvent] = []
@@ -1325,11 +1402,37 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             ):
                 self._newest_oxygen = measured[-1]
         if self.sleep is not None:
+            if records and self.sleep.newest > latest + SLEEP_MAX_AHEAD:
+                self.sleep.forget_after(int(latest))
             self.sleep.add_many(records)
+            self._night_unsaved += len(records)
+            self._async_save_night()
         if self.backfill is not None:
             self.backfill.async_add_records(records)
         if events:
             self.async_update_listeners()
+
+    @callback
+    def _async_save_night(self) -> None:
+        """Have the sleep that is going on written in a while, or soon if much came in.
+
+        One write is always waiting. Home Assistant puts a write off when it
+        is asked for again, so that is only done to bring it forward.
+        """
+        now = self.hass.loop.time()
+        much = self._night_unsaved >= NIGHT_SAVE_RECORDS
+        delay = SOON if much else NIGHT_SAVE_INTERVAL
+        if self._night_save_at is None or now + delay < self._night_save_at:
+            self._night_save_at = now + delay
+            self._night_store.async_delay_save(self._async_night_to_save, delay)
+
+    @callback
+    def _async_night_to_save(self) -> dict[str, Any]:
+        """Return the sleep that is going on, at the moment it is written."""
+        assert self.sleep is not None
+        self._night_save_at = None
+        self._night_unsaved = 0
+        return self.sleep.as_dict()
 
     @callback
     def _async_show_newest_record(self, caught_up: bool = False) -> None:
@@ -1396,9 +1499,14 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 # Its epochs stay with the tracker.
                 night = replace(night, stages=())
                 known = state.last_sleep
-                if night != known and (known is None or night.end >= known.end):
+                # One that ended later than now is from when a clock was ahead.
+                if night != known and (
+                    known is None
+                    or night.end >= known.end
+                    or known.end > time.time() + MAX_CLOCK_AHEAD
+                ):
                     state.last_sleep = night
-                    self._sleep_store.async_delay_save(night.as_dict, 1.0)
+                    self._sleep_store.async_delay_save(night.as_dict, SOON)
         if newer and record is not None and not self.live_heart_rate:
             # Shown until the next transfer brings a newer one. The beat
             # intervals of records minutes apart say nothing about

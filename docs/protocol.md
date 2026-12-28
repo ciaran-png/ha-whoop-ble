@@ -359,7 +359,7 @@ times the bits change in the records, to the second or two. In one night:
 
 The WHOOP app's sleep stages for the same night are not in the records. The
 strap said `sleep` for 69 % of the time the app counted as sleep, and the app
-agreed with 90 % of the strap's `sleep`.
+agreed with 91 % of the strap's `sleep`.
 
 ### Blood oxygen
 
@@ -429,6 +429,6 @@ rename it, reset sensors, or transfer firmware or certificates.
 - How well a night's sleep stages, heart rate variability, resting heart
   rate and respiratory rate, which the WHOOP app shows and the strap does not
   send, can be worked out from the records. The integration estimates them;
-  [sleep-estimate.md](sleep-estimate.md) has the two nights it was checked
+  [sleep-estimate.md](sleep-estimate.md) has the four nights it was checked
   against.
 - Everything about generation 4 and the WHOOP MG.

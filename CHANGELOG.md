@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0, 2026-12-27
+
+- Sleep stages are worked out a new way. Until now twenty limits decided them, and where a sleep began and ended. They were chosen on two nights of one wearer, and on two nights of a second wearer they did not hold: the four stages agreed with the app in 53 % and 54 % of half minutes, and far too much was called light sleep. Now each half minute is placed by its rank within the night, so a heart that is faster all night, or a sleeper who moves more all night, does not shift the stages. They agree with the app in 71 % and 70 % of half minutes on the second wearer's nights, and in 81 % and 72 % on the first's, where 0.4.1 had 78 % and 74 %. These are the nights it was made with. Asleep or awake agrees on average as often as before.
+- What to expect on someone else: with the weights fitted on one wearer's nights and tried on the other's, the method agreed 55 to 71 % of the time. On the second wearer's nights that is 66 % and 55 %, where 0.4.1, made from the same two nights of the first, had 53 % and 54 %. [docs/sleep-estimate.md](docs/sleep-estimate.md) has the method, all the numbers and what they do not show.
+- A wearer who is up in the night for no more than an hour and sleeps on has had one sleep. Before, twenty minutes up, or with the strap off, ended it, and only the part after that was shown as the last sleep. If the time up is longer than the sleep before it, that was a doze and stays a sleep of its own.
+- Restarting Home Assistant in the night no longer loses the part before the restart. A sleep that is going on is kept in Home Assistant's storage.
+- The last sleep appears about an hour after getting up when the strap's state does not stay on awake, as when the wearer sits down with a coffee. Before, that state had to last twenty minutes first: on made-up mornings it took 101 to 231 minutes.
+- A sleep goes on past the last time the strap said asleep, for as long as the records look like it. The strap can say up through more than an hour of sleep, and getting up in such a stretch cut off what was slept in it, up to 85 minutes on the first wearer's nights.
+- Sleep heart rate variability is the median five-minute RMSSD of the last two hours of light and deep sleep. On the four nights it is within 3.5 ms of the app's. The old rule, the last five minutes of deep sleep, was within 0.5 ms on the first wearer's nights and 16 and 13 ms off on the second's.
+- A sleep starts at the first five minutes without much movement in which the heart rate is a tenth below that of lying down, at most 45 minutes before the heart is as slow as in nearly all of the sleep, and ends where the movement of getting up begins. The start is within 8 minutes of the app's on the three nights that were recorded whole, the end within 2.5. The times are no longer moved to a five-minute mark: the app's were on one on the first two nights only.
+- Wake events count stirring for a minute and a half too, not only what is long enough to be a stage. On the first wearer's nights they are 12 and 25 against the app's 12 and 23, where 0.4.1 had 12 and 13; on the second night the 25 and the 13 are from 01:14 on, and the app's 23 are for the whole night. On the second wearer's they are 3 and 4 fewer than the app's.
+- Short sleeps, and a sleep that is still going on, are judged partly by what is usual on a whole night: a nap can be nearly all deep sleep, which ranks alone would miss. No real nap has been compared.
+- A last sleep stamped with a time that has not come yet, from a strap whose clock was ahead, gives way to the next one.
+- A computer without a battery for its clock, such as most Raspberry Pis, can start Home Assistant with an old time. In the first fifteen minutes, records that seem to be from the future now stay on the strap until the clock is right, and the strap is given the time again once it is. Before, they were taken off the strap and dropped.
+- The figures of a sleep are not those 0.4.1 would have given for it. The last sleep already shown stays as it is until the next one ends.
+
+Tested by replay on Home Assistant 2026.10.4 and 2026.12.3. Not run on a strap.
+
 ## 0.4.1, 2026-12-26
 
 - The last sleep no longer gets shorter a day and a half after it began. Its first records had left memory by then and the sleep was worked out again from what was left: in the test night 380 minutes of sleep fell to 350, 303, 243 and 183 over the next hours, and the shorter value was saved. It happened when no newer sleep had ended by then, as after a night without the strap. A sleep with a stretch of missing records or of waking in it is covered too.
