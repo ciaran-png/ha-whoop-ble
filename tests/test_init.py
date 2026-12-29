@@ -75,7 +75,8 @@ GEN4_SERVICE = "61080001-8d6d-82b8-614a-1c8cb0f8dcc6"
 INTEGRATION = Path(__file__).parent.parent / "custom_components" / DOMAIN
 STRINGS = json.loads((INTEGRATION / "strings.json").read_text())
 
-BUZZ_COMMANDS = (Command.RUN_HAPTICS_GEN5, Command.RUN_HAPTICS_GEN4)
+# The buzz of either generation, by its number.
+BUZZ_COMMANDS = (Command.RUN_HAPTICS_GEN5, 79)
 
 STANDALONE = partial(
     strap_entry, mode=Mode.STANDALONE, stored_records=StoredRecords.KEEP
@@ -681,7 +682,7 @@ async def test_entities_of_strap_that_turns_out_to_be_generation_4(
     )
 
     # The first connection tells the generation. The entry is set up again
-    # for it: the records of this generation are not read.
+    # for it: this generation is used in broadcast mode only.
     inject_service_info(
         hass, make_service_info(address=GEN4_ADDRESS, name=GEN4_NAME, service_uuids=[])
     )
@@ -697,11 +698,9 @@ async def test_entities_of_strap_that_turns_out_to_be_generation_4(
     assert entry.data[CONF_GENERATION] == 4
     assert second.state.generation is Generation.GEN4
     assert not second.reads_stored_records
-    assert _entity_keys(hass, entry) == BROADCAST_ENTITIES | STANDALONE_ENTITIES
-    sent = [command for command, _ in strap.commands]
-    assert Command.SEND_HISTORY not in sent
-    assert Command.GET_HELLO not in sent
-    assert _states(hass, entry)["battery"] == "87.1"
+    assert _entity_keys(hass, entry) == BROADCAST_ENTITIES
+    assert strap.raw_writes == []
+    assert _states(hass, entry)["battery"] == "87.0"
     assert strap.connections == 2
 
 
@@ -877,11 +876,12 @@ async def test_buzz_generation_4_strap(
     )
     await wait_for(lambda: coordinator.state.connected)
 
-    await _async_buzz(hass, _device_id(hass, entry))
+    with pytest.raises(HomeAssistantError) as error:
+        await _async_buzz(hass, _device_id(hass, entry))
 
-    # This generation has a command of its own for it.
-    ((command, _),) = _buzzes(strap)
-    assert command == 79
+    # The command of this generation has not been tried on a strap.
+    _assert_error(error.value, "buzz_needs_standalone")
+    assert strap.raw_writes == []
 
 
 async def test_buzz_broadcast_strap(hass: HomeAssistant, network: SimNetwork) -> None:

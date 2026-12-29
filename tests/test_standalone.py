@@ -38,12 +38,13 @@ from custom_components.whoop_ble.protocol import (
     parse_frame,
 )
 from custom_components.whoop_ble.protocol.const import (
+    UUID_BATTERY_LEVEL,
     UUID_DEVICE_INFORMATION_SERVICE,
     UUID_FIRMWARE_REVISION,
-    UUID_GEN4_EVENTS,
     UUID_GEN5_DATA,
     UUID_GEN5_EVENTS,
     UUID_HARDWARE_REVISION,
+    UUID_HEART_RATE_MEASUREMENT,
     UUID_MODEL_NUMBER,
     UUID_SERIAL_NUMBER,
 )
@@ -70,16 +71,7 @@ from .common import (
     wait_for,
 )
 from .helpers import MockConfigEntry, async_capture_events
-from .sim import (
-    Batch,
-    EventId,
-    FakeClient,
-    SimNetwork,
-    SimStrap,
-    event_content,
-    record_content,
-    token,
-)
+from .sim import EventId, FakeClient, SimNetwork, SimStrap
 
 G5 = Generation.GEN5
 G4 = Generation.GEN4
@@ -94,7 +86,6 @@ ACKNOWLEDGE_HISTORY = 23
 BATTERY_LEVEL = 26
 DATA_RANGE = 34
 SEND_EVENTS = 48
-BUZZ_GEN4 = 79
 BODY_STATUS = 84
 HELLO = 145
 POWERPACK_INFO = 151
@@ -117,6 +108,16 @@ OPENING_50_44 = [HELLO, *OPTIONAL]
 FINAL_COMMAND_BOUND = 4.0
 FINAL_COMMAND_TIMEOUT = 3.0
 
+# What a strap has in broadcast mode, by the key of the entity, and whether the
+# entity is enabled.
+ENTITIES_BROADCAST = {
+    "connected": True,
+    "heart_rate": True,
+    "hrv": True,
+    "rr_interval": False,
+    "battery": True,
+    "rssi": False,
+}
 # What a standalone strap has when its stored records stay on the strap, by
 # the key of the entity, and whether the entity is enabled.
 ENTITIES_KEEP = {
@@ -459,36 +460,108 @@ async def test_generation_5_without_live_heart_rate_never_sends_command_3(
     assert not strap.connected
 
 
-async def test_generation_4_session_reads_the_battery_then_starts_the_stream(
-    hass: HomeAssistant, network: SimNetwork, start: Start
+@pytest.mark.parametrize("live_heart_rate", [True, False])
+@pytest.mark.parametrize(
+    "stored_records", [None, StoredRecords.KEEP, StoredRecords.READ_AND_CLEAR]
+)
+@pytest.mark.parametrize("generation", [4, None], ids=["known", "learned"])
+async def test_nothing_is_written_to_a_generation_4_strap(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    generation: int | None,
+    stored_records: StoredRecords | None,
+    live_heart_rate: bool,
 ) -> None:
+    """Whatever an entry made before asks for, and from the first session on."""
     strap = network.add(SimStrap(STRAP_ADDRESS, generation=G4, battery=64))
-    entry = standalone_entry(generation=4)
-    coordinator = await start(entry)
+    entry = standalone_entry(
+        generation=generation,
+        stored_records=stored_records,
+        live_heart_rate=live_heart_rate,
+    )
+    options = dict(entry.options)
+    coordinator = await start(entry, relearns=generation is None)
+    assert entry.data[CONF_GENERATION] == 4
+    assert coordinator.mode is Mode.BROADCAST
+    assert not coordinator.standalone
+    assert not coordinator.reads_stored_records
+    assert coordinator._link is None
 
-    assert strap.commands == [(BATTERY_LEVEL, b"\x00"), (LIVE_HEART_RATE, b"\x01")]
-    assert strap.live_heart_rate is True
-    # A generation 4 strap answers in tenths of a percent.
-    assert coordinator.state.battery == 64.1
-    assert state_of(hass, "sensor", "battery") == "64.1"
-    assert coordinator.powerpack_info is None
+    # It is used as in broadcast mode.
+    strap.send_heart_rate_measurement(61, (1000,))
+    assert state_of(hass, "sensor", "heart_rate") == "61"
+    assert state_of(hass, "sensor", "battery") == "64.0"
+    assert entities(hass, entry) == ENTITIES_BROADCAST
+
+    # The button is gone, and the action is refused.
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, STRAP_ADDRESS), entry.entry_id
+    )
+    assert device is not None
+    with pytest.raises(HomeAssistantError) as raised:
+        await hass.services.async_call(
+            DOMAIN, "buzz", {"device_id": device.id, "pulses": 2}, blocking=True
+        )
+    assert raised.value.translation_key == "buzz_needs_standalone"
 
     assert await hass.config_entries.async_unload(entry.entry_id)
-    assert strap.commands == [
-        (BATTERY_LEVEL, b"\x00"),
-        (LIVE_HEART_RATE, b"\x01"),
-        (LIVE_HEART_RATE, b"\x00"),
-    ]
+    assert strap.raw_writes == []
+    # Its own service is left alone in every session, the first one included.
+    assert strap.connections == (2 if generation is None else 1)
+    for session in strap.clients:
+        assert set(session.subscriptions) <= {
+            UUID_HEART_RATE_MEASUREMENT,
+            UUID_BATTERY_LEVEL,
+        }
+        assert not session.paired
+    # What was chosen is kept: nothing but the user changes it.
+    assert dict(entry.options) == options
 
 
-async def test_generation_4_without_live_heart_rate_only_reads_the_battery(
-    hass: HomeAssistant, network: SimNetwork, start: Start
+@pytest.mark.parametrize("generation", [4, None], ids=["known", "learned"])
+async def test_a_generation_4_strap_in_standalone_mode_has_a_repair_notice(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    network: SimNetwork,
+    start: Start,
+    generation: int | None,
 ) -> None:
-    strap = network.add(SimStrap(STRAP_ADDRESS, generation=G4))
-    entry = standalone_entry(generation=4, live_heart_rate=False)
-    await start(entry)
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    assert strap.commands == [(BATTERY_LEVEL, b"\x00")]
+    network.add(SimStrap(STRAP_ADDRESS, generation=G4))
+    entry = standalone_entry(generation=generation)
+    issue_id = f"standalone_not_available_{entry.entry_id}"
+    await start(entry, relearns=generation is None)
+
+    issue = issue_registry.async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert issue.is_fixable is False
+    assert issue.translation_key == "standalone_not_available"
+    assert issue.translation_placeholders == {"name": entry.title}
+
+    # Submitting the options puts it away, for good.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["step_id"] == "broadcast_only"
+    await hass.config_entries.options.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    assert dict(entry.options) == {CONF_MODE: "broadcast"}
+    await wait_for(lambda: entry.runtime_data.state.connected)
+    assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
+
+
+@pytest.mark.parametrize("generation", [5, None], ids=["known", "learned"])
+async def test_a_generation_5_strap_in_standalone_mode_has_no_such_notice(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    network: SimNetwork,
+    start: Start,
+    generation: int | None,
+) -> None:
+    network.add(SimStrap(STRAP_ADDRESS))
+    entry = standalone_entry(generation=generation)
+    coordinator = await start(entry, relearns=generation is None)
+    assert coordinator.mode is Mode.STANDALONE
+    assert not issue_registry.issues
 
 
 async def test_the_hello_reply_fills_battery_serial_and_firmware(
@@ -826,22 +899,6 @@ async def test_what_the_strap_sends_by_itself_is_no_answer(
         LIVE_HEART_RATE,
     ]
     assert coordinator.state.counters["heart_rate_samples"] >= 3
-
-
-@pytest.mark.usefixtures("short_command_timeout")
-async def test_a_generation_4_strap_that_ignores_the_battery_command_keeps_its_session(
-    hass: HomeAssistant, network: SimNetwork, start: Start
-) -> None:
-    strap = network.add(SimStrap(STRAP_ADDRESS, generation=G4))
-    strap.silent.add(BATTERY_LEVEL)
-    coordinator = await start(standalone_entry(generation=4))
-    await asyncio.sleep(0.15)
-
-    assert numbers(strap) == [BATTERY_LEVEL, LIVE_HEART_RATE]
-    assert strap.connections == 1
-    assert coordinator.state.connected
-    assert coordinator.state.battery is None
-    assert state_of(hass, "sensor", "battery") == "unknown"
 
 
 # --- The opening command and its revisions ---------------------------------
@@ -1185,30 +1242,11 @@ async def test_generation_5_intervals_count_in_milliseconds(
     assert coordinator.state.rr_interval == 1000
 
 
-async def test_generation_4_intervals_count_in_milliseconds(
-    hass: HomeAssistant, network: SimNetwork, start: Start
-) -> None:
-    strap = network.add(SimStrap(STRAP_ADDRESS, generation=G4))
-    coordinator = await start(standalone_entry(generation=4))
-
-    for _ in range(5):
-        strap.send_live_heart_rate(60, (1000, 1050))
-    assert coordinator.state.rr_interval == 1050
-    assert coordinator.state.hrv_rmssd == 50.0
-    assert state_of(hass, "sensor", "hrv") == "50.0"
-    assert state_of(hass, "sensor", "heart_rate") == "60"
-
-    strap.send_live_heart_rate(60, (1024,))
-    assert coordinator.state.rr_interval == 1024
-
-
 @pytest.mark.parametrize(
     ("generation", "beat", "ceiling", "too_short", "shown", "longer"),
     [
-        # Milliseconds, on either generation. The value a strap sends when it
-        # has no beat to report is 2400.
+        # The value a strap sends when it has no beat to report is 2400.
         (G5, 1050, 2400, 290, 1050, 1100),
-        (G4, 1050, 2400, 290, 1050, 1100),
     ],
 )
 async def test_only_an_interval_a_heart_could_have_made_is_shown(
@@ -1684,27 +1722,6 @@ async def test_a_battery_event_sets_percent_and_voltage(
     assert coordinator.state.battery_voltage == 3.987
     # A generation 5 battery event does not say whether the strap charges.
     assert state_of(hass, "binary_sensor", "charging") == "unknown"
-
-
-async def test_a_generation_4_battery_event_also_says_whether_it_charges(
-    hass: HomeAssistant, network: SimNetwork, start: Start
-) -> None:
-    strap = network.add(SimStrap(STRAP_ADDRESS, generation=G4))
-    await start(standalone_entry(generation=4))
-    now = int(time.time())
-
-    content = bytearray(
-        event_content(EventId.BATTERY_LEVEL, now, battery_tenths=655, millivolts=3987)
-    )
-    content[22] = 1
-    strap.send(UUID_GEN4_EVENTS, bytes(content))
-    assert state_of(hass, "sensor", "battery") == "65.5"
-    assert state_of(hass, "sensor", "battery_voltage") == "3.987"
-    assert state_of(hass, "binary_sensor", "charging") == "on"
-
-    content[22] = 0
-    strap.send(UUID_GEN4_EVENTS, bytes(content))
-    assert state_of(hass, "binary_sensor", "charging") == "off"
 
 
 async def test_charging_events_switch_the_charging_sensor(
@@ -2284,39 +2301,6 @@ async def test_a_strap_of_unknown_generation_learns_it_and_the_entry_reloads(
     assert state_of(hass, "sensor", "heart_rate") == "77"
 
 
-async def test_a_generation_4_strap_of_unknown_generation_is_never_asked_for_records(
-    hass: HomeAssistant, network: SimNetwork, start: Start
-) -> None:
-    strap = network.add(SimStrap(STRAP_ADDRESS, generation=G4))
-    strap.batches = [Batch(token(314), [record_content(int(time.time()), steps=5)])]
-    entry = standalone_entry(
-        generation=None, stored_records=StoredRecords.READ_AND_CLEAR
-    )
-    coordinator = await start(entry, relearns=True)
-
-    assert entry.data[CONF_GENERATION] == 4
-    assert coordinator.state.generation is G4
-    assert not coordinator.reads_stored_records
-    assert set(numbers(strap)) == {BATTERY_LEVEL, LIVE_HEART_RATE}
-    assert numbers(strap)[-2:] == [BATTERY_LEVEL, LIVE_HEART_RATE]
-    assert len(strap.batches) == 1
-    assert strap.acknowledged == []
-
-
-async def test_a_generation_4_strap_of_unknown_generation_gets_no_record_sensors(
-    hass: HomeAssistant, network: SimNetwork, start: Start
-) -> None:
-    network.add(SimStrap(STRAP_ADDRESS, generation=G4))
-    entry = standalone_entry(
-        generation=None, stored_records=StoredRecords.READ_AND_CLEAR
-    )
-    await start(entry, relearns=True)
-    assert entry.data[CONF_GENERATION] == 4
-    # While its generation was unknown the strap had the sensors of the stored
-    # records. They do not stay behind.
-    assert entities(hass, entry) == ENTITIES_KEEP
-
-
 async def test_a_remote_disconnect_ends_the_session_and_reconnecting_restores_it(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:
@@ -2627,24 +2611,6 @@ async def test_the_buzz_button_sends_command_19_with_two_pulses(
     assert payload[12:] == b"\x00"
 
 
-async def test_the_buzz_button_of_a_generation_4_strap_sends_command_79(
-    hass: HomeAssistant, network: SimNetwork, start: Start
-) -> None:
-    strap = network.add(SimStrap(STRAP_ADDRESS, generation=G4))
-    await start(standalone_entry(generation=4, live_heart_rate=False))
-
-    await hass.services.async_call(
-        "button",
-        "press",
-        {"entity_id": entity_id(hass, "button", "buzz")},
-        blocking=True,
-    )
-    assert strap.commands == [
-        (BATTERY_LEVEL, b"\x00"),
-        (BUZZ_GEN4, bytes([1, 1, 0, 0, 0])),
-    ]
-
-
 @pytest.mark.usefixtures("short_command_timeout")
 @pytest.mark.parametrize("fault", ["failing", "silent"])
 async def test_the_buzz_button_raises_when_the_strap_does_not_buzz(
@@ -2795,21 +2761,3 @@ async def test_changing_to_broadcast_removes_what_only_a_standalone_strap_has(
     strap.send_heart_rate_measurement(66)
     assert state_of(hass, "sensor", "heart_rate") == "66"
     assert numbers(strap) == [*OPENING, LIVE_HEART_RATE, LIVE_HEART_RATE]
-
-
-@pytest.mark.parametrize(
-    "stored_records", [StoredRecords.KEEP, StoredRecords.READ_AND_CLEAR]
-)
-async def test_entities_of_a_generation_4_strap(
-    hass: HomeAssistant,
-    network: SimNetwork,
-    start: Start,
-    stored_records: StoredRecords,
-) -> None:
-    strap = network.add(SimStrap(STRAP_ADDRESS, generation=G4))
-    entry = standalone_entry(generation=4, stored_records=stored_records)
-    coordinator = await start(entry)
-
-    assert not coordinator.reads_stored_records
-    assert entities(hass, entry) == ENTITIES_KEEP
-    assert numbers(strap) == [BATTERY_LEVEL, LIVE_HEART_RATE]

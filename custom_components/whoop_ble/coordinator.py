@@ -82,6 +82,7 @@ from .protocol import (
     buzz_payload,
     hello_payload,
     history_acknowledge_payload,
+    is_known_history_record,
     parse_battery_level,
     parse_body_status,
     parse_data_range,
@@ -274,7 +275,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         self.address: str = entry.unique_id
         self.kind = DeviceKind(entry.data[CONF_KIND])
         generation = entry.data.get(CONF_GENERATION)
-        self.mode = Mode(entry.options.get(CONF_MODE, DEFAULT_MODE))
+        self._chosen_mode = Mode(entry.options.get(CONF_MODE, DEFAULT_MODE))
         self.stored_records = StoredRecords(
             entry.options.get(CONF_STORED_RECORDS, DEFAULT_STORED_RECORDS)
         )
@@ -362,6 +363,9 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         # The events the strap pushed of late, per kind. Each comes back as a
         # stored copy, which changes nothing, whatever was pushed after it.
         self._events_pushed: dict[str, deque[tuple[int, int]]] = {}
+        # Whether the log says that the strap's records are of a kind that is
+        # not known.
+        self._unknown_records_logged = False
         # How often in a row the strap has refused to pair.
         self._pairing_refusals = 0
 
@@ -372,6 +376,24 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
     # --- What the entities ask ------------------------------------------
 
     @property
+    def standalone_withheld(self) -> bool:
+        """Return whether standalone mode is chosen for a strap that has none.
+
+        Its commands have not been tested on a generation 4 strap, so none is
+        sent to one. An entry can still ask for it: one made before that was so, or
+        one made while the generation was not known.
+        """
+        return (
+            self._chosen_mode is Mode.STANDALONE
+            and self.state.generation is Generation.GEN4
+        )
+
+    @property
+    def mode(self) -> Mode:
+        """Return the mode the strap is used in."""
+        return Mode.BROADCAST if self.standalone_withheld else self._chosen_mode
+
+    @property
     def standalone(self) -> bool:
         """Return whether Home Assistant talks to the strap directly."""
         return self.kind is DeviceKind.STRAP and self.mode is Mode.STANDALONE
@@ -379,11 +401,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
     @property
     def reads_stored_records(self) -> bool:
         """Return whether the strap's stored records are read and cleared."""
-        return (
-            self.standalone
-            and self.stored_records is StoredRecords.READ_AND_CLEAR
-            and self.state.generation is not Generation.GEN4
-        )
+        return self.standalone and self.stored_records is StoredRecords.READ_AND_CLEAR
 
     @property
     def in_session(self) -> bool:
@@ -419,13 +437,8 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="not_connected"
             )
-        command = (
-            Command.RUN_HAPTICS_GEN5
-            if link.generation is Generation.GEN5
-            else Command.RUN_HAPTICS_GEN4
-        )
         try:
-            await link.request(command, buzz_payload(link.generation, pulses))
+            await link.request(Command.RUN_HAPTICS_GEN5, buzz_payload(pulses))
         except (*_SESSION_ERRORS, CommandNotAllowedError) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -481,6 +494,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
     def async_start(self) -> None:
         """Start listening for the device and open its session."""
         self._stopping = False
+        self._async_report_standalone_withheld()
         self._unsubscribe.append(
             bluetooth.async_register_callback(
                 self.hass,
@@ -529,7 +543,11 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                 await self._sleep_store.async_save(self.state.last_sleep.as_dict())
             await self._night_store.async_save(self.sleep.as_dict())
         # The notices are about a session that no longer exists.
-        for notice in ("heart_rate_broadcast_off", "pairing_refused"):
+        for notice in (
+            "heart_rate_broadcast_off",
+            "pairing_refused",
+            "standalone_not_available",
+        ):
             ir.async_delete_issue(
                 self.hass, DOMAIN, f"{notice}_{self.config_entry.entry_id}"
             )
@@ -769,8 +787,9 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         )
         # The model shown for a strap without a model number is its generation.
         self._async_update_device_registry()
-        if self.mode is Mode.STANDALONE:
-            # Which entities a standalone strap has depends on its generation.
+        if self._chosen_mode is Mode.STANDALONE:
+            # A generation 4 strap is used in broadcast mode from here on,
+            # this session included, and has the entities of that mode.
             self.hass.config_entries.async_schedule_reload(entry.entry_id)
 
     # --- Strap -----------------------------------------------------------
@@ -932,6 +951,21 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         )
 
     @callback
+    def _async_report_standalone_withheld(self) -> None:
+        """Say that a strap set up in standalone mode is not used in it."""
+        if not self.standalone_withheld:
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"standalone_not_available_{self.config_entry.entry_id}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="standalone_not_available",
+            translation_placeholders={"name": self.state.name},
+        )
+
+    @callback
     def _async_report_broadcast(self, available: bool) -> None:
         issue_id = f"heart_rate_broadcast_off_{self.config_entry.entry_id}"
         if available:
@@ -1024,9 +1058,9 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
     async def _async_serve_standalone(
         self, client: BleakClient, disconnected: asyncio.Event
     ) -> None:
-        """Talk to the strap directly until it disconnects."""
+        """Talk to a generation 5 strap directly until it disconnects."""
         generation = self.state.generation
-        if generation is None:
+        if generation is not Generation.GEN5:
             self._require_link(client, disconnected)
             _LOGGER.warning(
                 "%s offers neither WHOOP strap service; nothing to talk to",
@@ -1042,10 +1076,7 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
         )
         await link.start()
         self._link = link
-        if generation is Generation.GEN5:
-            await self._async_open_gen5(link)
-        else:
-            await self._async_refresh_battery(link)
+        await self._async_open_gen5(link)
         if self.live_heart_rate:
             await link.request(
                 Command.TOGGLE_REALTIME_HR, realtime_heart_rate_payload(True)
@@ -1323,6 +1354,14 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
                             link, "a batch is ahead of the clock"
                         )
                         break
+                    if self._async_all_unknown(batch):
+                        # Acknowledged, the strap would discard what nobody
+                        # has read.
+                        self.state.count("history_unknown_batches")
+                        await self._async_stop_transfer(
+                            link, "every record of a batch is of an unknown kind"
+                        )
+                        break
                     self._async_take_batch(batch)
                     await link.request(
                         Command.ACKNOWLEDGE_HISTORY,
@@ -1390,6 +1429,31 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             if stored is not None and stored.timestamp > latest:
                 return True
         return False
+
+    @callback
+    def _async_all_unknown(self, batch: _Batch) -> bool:
+        """Return whether a batch has stored records, and none of a known kind."""
+        stored = [
+            packet
+            for packet in batch.packets.values()
+            if packet.packet_type == PacketType.HISTORICAL_DATA
+        ]
+        if not stored or any(map(is_known_history_record, stored)):
+            return False
+        if not self._unknown_records_logged:
+            self._unknown_records_logged = True
+            _LOGGER.warning(
+                "The stored records of %s are of a kind that is not known (%s). "
+                "They are left on the strap",
+                self.state.name,
+                ", ".join(
+                    f"version {version}, {length} bytes"
+                    for version, length in sorted(
+                        {(packet.content[1], len(packet.content)) for packet in stored}
+                    )
+                ),
+            )
+        return True
 
     @callback
     def _async_take_batch(self, batch: _Batch) -> None:

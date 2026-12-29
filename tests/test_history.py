@@ -1880,31 +1880,6 @@ async def test_what_was_acknowledged_is_kept_when_the_strap_disconnects(
     assert coordinator.state.counters["sessions"] == 2
 
 
-async def test_a_batch_of_records_that_are_not_decoded_is_acknowledged_all_the_same(
-    hass: HomeAssistant, network: SimNetwork, start: Start
-) -> None:
-    now = int(time.time())
-    # A record of another version than the one that is decoded.
-    record = bytearray(record_content(now - 5, steps=321))
-    record[1] = 19
-    strap = network.add(HistoryStrap(STRAP_ADDRESS))
-    strap.batches = [Batch(TOKEN_A, [bytes(record)])]
-    coordinator = await start(reading_entry())
-    await wait_for(lambda: coordinator.state.last_sync is not None)
-
-    assert strap.acknowledged == [TOKEN_A]
-    assert strap.batches == []
-    assert coordinator.state.counters == {
-        "sessions": 1,
-        "history_records": 1,
-        "history_batches": 1,
-    }
-    # Nothing of it can be shown.
-    assert coordinator.state.steps is None
-    assert coordinator.state.last_record is None
-    assert state_of(hass, "sensor", "steps") == "unknown"
-
-
 # --- The heart rate of the records -----------------------------------------
 
 
@@ -4982,7 +4957,6 @@ async def test_broadcast_mode_writes_nothing_whatever_the_other_options_say(
     assert strap.commands == []
 
 
-@pytest.mark.usefixtures("frequent_transfers", "frequent_battery_reads")
 async def test_a_generation_4_strap_is_never_asked_for_its_stored_records(
     hass: HomeAssistant, network: SimNetwork, start: Start, audit: Audit
 ) -> None:
@@ -4993,26 +4967,14 @@ async def test_a_generation_4_strap_is_never_asked_for_its_stored_records(
     coordinator = await start(reading_entry(generation=4))
     assert coordinator.stored_records is StoredRecords.READ_AND_CLEAR
     assert not coordinator.reads_stored_records
+    assert coordinator.sleep is None
+    assert coordinator.backfill is None
 
-    # Until the session has come round to its periodic work at least once.
-    await wait_for(lambda: numbers(strap).count(BATTERY_LEVEL) >= 2)
-    assert set(numbers(strap)) == {BATTERY_LEVEL}
-
-    send_batch(strap, batch)
-    await wait_for(lambda: numbers(strap).count(BATTERY_LEVEL) >= 4)
-    assert set(numbers(strap)) == {BATTERY_LEVEL}
+    # There is no link that a command could go out on.
+    assert coordinator._link is None
+    await asyncio.sleep(0.05)
+    assert strap.raw_writes == []
     assert strap.batches == [batch]
-
-    # The link of the session refuses both commands, whoever asks.
-    link = coordinator._link
-    assert link is not None
-    with pytest.raises(CommandNotAllowedError):
-        await link.request(Command.SEND_HISTORY, b"\x00")
-    with pytest.raises(CommandNotAllowedError):
-        await link.request(
-            Command.ACKNOWLEDGE_HISTORY, history_acknowledge_payload(TOKEN_A)
-        )
-    assert set(numbers(strap)) == {BATTERY_LEVEL}
 
 
 async def test_a_generation_4_strap_behind_an_entry_for_generation_5_is_written_nothing(
@@ -5099,3 +5061,93 @@ async def test_a_generation_4_link_never_asks_for_or_acknowledges_records(
         with pytest.raises(CommandNotAllowedError, match="generation 4"):
             await link.request(command, payload)
     assert strap.commands == []
+
+
+# --- Records of a version that is not known ---------------------------------
+
+
+def _of_version(version: int, timestamp: int, length: int = 112) -> bytes:
+    """Return a stored record of another version than the one that is decoded."""
+    content = bytearray(record_content(timestamp, steps=777).ljust(length, b"\x00"))
+    content[1] = version
+    return bytes(content[:length])
+
+
+@pytest.mark.usefixtures("frequent_transfers")
+@pytest.mark.parametrize("before", [0, 2])
+async def test_a_batch_of_unknown_records_stays_on_the_strap(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    caplog: pytest.LogCaptureFixture,
+    before: int,
+) -> None:
+    now = int(time.time())
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    known = [
+        Batch(token(100 + n), [record_content(now - 60 + n, steps=300 + n)])
+        for n in range(before)
+    ]
+    unknown = Batch(
+        TOKEN_A,
+        [
+            event_content(EventId.WRIST_ON, now - 30),
+            _of_version(19, now - 20),
+            _of_version(18, now - 19, 116),
+        ],
+    )
+    later = Batch(TOKEN_B, [record_content(now - 5, steps=555)])
+    strap.batches = [*known, unknown, later]
+    coordinator = await start(reading_entry())
+
+    # It is asked for again at every read, and never acknowledged: the strap
+    # would discard it. What comes after it stays with it.
+    await wait_for(lambda: strap.journal.count(("abort", b"")) >= 3)
+    assert strap.acknowledged == [batch.token for batch in known]
+    assert strap.batches == [unknown, later]
+    assert coordinator.state.counters["history_unknown_batches"] >= 3
+    assert coordinator.state.connected
+    assert strap.connections == 1
+    assert coordinator.state.steps == (301 if before else None)
+    # The log says so once.
+    said = [record for record in caplog.records if "not known" in record.message]
+    assert len(said) == 1
+    assert "(version 18, 116 bytes, version 19, 112 bytes)" in said[0].message
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        pytest.param(lambda now: [_of_version(26, now, 76)], id="waveform_only"),
+        pytest.param(
+            lambda now: [event_content(EventId.WRIST_ON, now)], id="events_only"
+        ),
+        pytest.param(lambda now: [], id="empty"),
+        pytest.param(
+            lambda now: [_of_version(19, now), record_content(now, steps=42)],
+            id="one_known_among_them",
+        ),
+        pytest.param(
+            lambda now: [_of_version(19, now), _of_version(26, now, 76)],
+            id="waveform_among_them",
+        ),
+    ],
+)
+async def test_any_other_batch_without_a_reading_is_acknowledged(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    contents: Callable[[int], list[bytes]],
+) -> None:
+    now = int(time.time()) - 5
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = [
+        Batch(TOKEN_A, contents(now)),
+        Batch(TOKEN_B, [record_content(now + 1, steps=555)]),
+    ]
+    coordinator = await start(reading_entry())
+    await wait_for(lambda: coordinator.state.last_sync is not None)
+
+    assert strap.acknowledged == [TOKEN_A, TOKEN_B]
+    assert coordinator.state.steps == 555
+    assert "history_unknown_batches" not in coordinator.state.counters

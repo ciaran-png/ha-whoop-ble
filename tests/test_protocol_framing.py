@@ -89,7 +89,8 @@ GEN4_COMMANDS = {
 # The commands that can be built at all. Changing an allow-list in the
 # integration has to be a decision that changes these too.
 GEN5_BUILDABLE = {3, 10, 19, 20, 22, 23, 26, 34, 48, 84, 145, 151}
-GEN4_BUILDABLE = {3, 26, 79}
+# None has been confirmed on a WHOOP 4.0.
+GEN4_BUILDABLE: set[int] = set()
 # Reading the clock: the answer is decoded, the command is never built.
 GET_CLOCK = 147
 NEVER_SENT = {
@@ -645,11 +646,15 @@ def test_build_command_refuses_what_only_the_app_sent() -> None:
     list(GEN4_COMMANDS),
     ids=[f"command_{command}_sequence_{seq}" for command, seq, _ in GEN4_COMMANDS],
 )
-def test_build_command_generation_4(
+def test_generation_4_frames_can_be_wrapped_and_are_not_built(
     command: int, sequence: int, payload: bytes
 ) -> None:
-    frame = build_command(G4, command, sequence, payload)
+    """The envelope is known from research; no command is sent in it."""
+    content = bytes([PacketType.COMMAND, sequence, command]) + payload
+    frame = wrap_content(G4, content)
     assert frame.hex() == GEN4_COMMANDS[command, sequence, payload]
+    with pytest.raises(CommandNotAllowedError, match="generation 4"):
+        build_command(G4, command, sequence, payload)
 
 
 def test_build_command_content() -> None:
@@ -701,7 +706,7 @@ def test_reading_the_clock_is_named_and_on_no_list() -> None:
     assert Command.GET_CLOCK not in GEN4_ALLOWED_COMMANDS
     assert Command.GET_CLOCK not in BLOCKED_COMMANDS
     assert len(GEN5_ALLOWED_COMMANDS) == 12
-    assert len(GEN4_ALLOWED_COMMANDS) == 3
+    assert len(GEN4_ALLOWED_COMMANDS) == 0
 
 
 @pytest.mark.parametrize("generation", GENERATIONS, ids=["gen5", "gen4"])
@@ -807,12 +812,17 @@ def test_only_the_allow_list_is_built() -> None:
     assert _buildable(G4, acknowledge=False) == GEN4_BUILDABLE
 
 
-def test_generation_4_does_not_get_generation_5_commands() -> None:
-    for command in sorted(GEN5_BUILDABLE - GEN4_BUILDABLE):
-        with pytest.raises(CommandNotAllowedError, match="generation 4"):
-            build_command(G4, command, 1, b"\x00", allow_history_acknowledge=True)
+def test_no_command_is_built_for_generation_4() -> None:
+    for command in range(256):
+        for acknowledge in (False, True):
+            with pytest.raises(CommandNotAllowedError):
+                build_command(
+                    G4, command, 1, b"\x00", allow_history_acknowledge=acknowledge
+                )
+    # The buzz of generation 4, which protocol research names, is not a command
+    # of this integration for either.
     with pytest.raises(CommandNotAllowedError, match="generation 5"):
-        build_command(G5, Command.RUN_HAPTICS_GEN4, 1, bytes([1, 1, 0, 0, 0]))
+        build_command(G5, 79, 1, bytes([1, 1, 0, 0, 0]))
 
 
 def test_acknowledging_stored_records_needs_the_flag() -> None:
@@ -921,7 +931,7 @@ def test_buzz_payload_matches_the_app() -> None:
     captured = bytes.fromhex(APP_SESSION[APP_BUZZ]["hex"])
     assert captured.hex() == "aa0114000001e1e1230713012f98000000000000000001002b2e629e"
     assert (captured[8], captured[9], captured[10]) == (35, 7, Command.RUN_HAPTICS_GEN5)
-    payload = buzz_payload(G5, 2)
+    payload = buzz_payload(2)
     assert payload.hex() == "012f98000000000000000001"
     # Twelve bytes; the frame pads its content with one more.
     assert captured[11:-4] == payload + b"\x00"
@@ -937,13 +947,8 @@ def test_buzz_payload_matches_the_app() -> None:
     ],
 )  # fmt: skip
 def test_buzz_payload_pulses(pulses: int, repeats: int) -> None:
-    payload = buzz_payload(G5, pulses)
+    payload = buzz_payload(pulses)
     assert payload == bytes.fromhex("012f9800000000000000") + bytes([0, repeats])
-
-
-def test_buzz_payload_generation_4_is_fixed() -> None:
-    for pulses in (-1, 0, 1, 2, 8, 9, 300):
-        assert buzz_payload(G4, pulses) == bytes([1, 1, 0, 0, 0])
 
 
 def test_set_clock_payload_has_the_layout_the_app_uses() -> None:

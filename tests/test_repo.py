@@ -1126,10 +1126,12 @@ def test_form_steps_match_translations(flow: ast.ClassDef, section: str) -> None
     [
         ("config", "user", {CONF_ADDRESS}),
         ("config", "strap", _field_names(_mode_schema(DEFAULT_MODE))),
-        ("config", "standalone", _field_names(_standalone_schema(None, True, None))),
+        ("config", "standalone", _field_names(_standalone_schema(None, True))),
+        ("config", "broadcast_only", set()),
         ("config", "powerpack", set()),
         ("options", "init", _field_names(_mode_schema(DEFAULT_MODE))),
-        ("options", "standalone", _field_names(_standalone_schema(None, True, None))),
+        ("options", "broadcast_only", set()),
+        ("options", "standalone", _field_names(_standalone_schema(None, True))),
     ],
     ids=lambda value: value if isinstance(value, str) else "",
 )
@@ -1144,7 +1146,7 @@ def test_step_fields_are_translated(section: str, step: str, fields: set[str]) -
 
 def test_fields_of_the_forms() -> None:
     assert _field_names(_mode_schema(DEFAULT_MODE)) == {CONF_MODE}
-    assert _field_names(_standalone_schema(None, True, None)) == {
+    assert _field_names(_standalone_schema(None, True)) == {
         CONF_STORED_RECORDS,
         CONF_LIVE_HEART_RATE,
     }
@@ -1169,7 +1171,12 @@ def test_step_descriptions_get_their_placeholders() -> None:
         for call in _calls(CONFIG_FLOW, "async_show_form")
         if _has_keyword(call, "description_placeholders")
     }
-    assert with_placeholders == {"strap", "standalone", "powerpack"}
+    assert with_placeholders == {
+        "strap",
+        "broadcast_only",
+        "standalone",
+        "powerpack",
+    }
     for step, translation in STRINGS["config"]["step"].items():
         used = _placeholders(translation.get("description", ""))
         assert used <= (given if step in with_placeholders else set()), step
@@ -1983,7 +1990,7 @@ def test_protocol_notes_list_what_the_protocol_package_knows() -> None:
         return [int(number) for row in tables[header] for number in row[0].split(", ")]
 
     commands = numbers(("No.", "Purpose"))
-    assert len(set(commands)) == len(commands) == 13
+    assert len(set(commands)) == len(commands) == 12
     assert set(commands) == set(GEN5_ALLOWED_COMMANDS) | set(GEN4_ALLOWED_COMMANDS)
     # Every event the integration acts on is described. The notes may
     # describe more: events that were seen and are not used.

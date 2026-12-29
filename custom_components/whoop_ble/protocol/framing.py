@@ -214,14 +214,8 @@ def set_clock_payload(unix_seconds: int) -> bytes:
     return struct.pack("<IH", unix_seconds & 0xFFFFFFFF, 0) + bytes(3)
 
 
-def buzz_payload(generation: Generation, pulses: int) -> bytes:
-    """Return the payload for a wrist buzz of 1 to 8 pulses.
-
-    Generation 4 runs a fixed pattern once; the pulse count applies to
-    generation 5 only.
-    """
-    if generation is Generation.GEN4:
-        return bytes([1, 1, 0, 0, 0])
+def buzz_payload(pulses: int) -> bytes:
+    """Return the payload for a wrist buzz of 1 to 8 pulses."""
     pulses = min(max(int(pulses), 1), MAX_BUZZ_PULSES)
     return b"\x01" + GEN5_HAPTIC_EFFECTS + struct.pack("<HB", 0, pulses - 1)
 

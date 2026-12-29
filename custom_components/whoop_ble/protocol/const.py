@@ -122,7 +122,6 @@ class Command(IntEnum):
     GET_BATTERY_LEVEL = 26
     GET_DATA_RANGE = 34
     SEND_EVENTS = 48
-    RUN_HAPTICS_GEN4 = 79
     GET_BODY_STATUS = 84
     GET_HELLO = 145
     GET_CLOCK = 147
@@ -147,13 +146,9 @@ GEN5_ALLOWED_COMMANDS: frozenset[int] = frozenset(
         Command.GET_POWERPACK_INFO,
     }
 )
-GEN4_ALLOWED_COMMANDS: frozenset[int] = frozenset(
-    {
-        Command.TOGGLE_REALTIME_HR,
-        Command.GET_BATTERY_LEVEL,
-        Command.RUN_HAPTICS_GEN4,
-    }
-)
+# None: this integration has not been run on a generation 4 strap. A command is
+# added here once its effect on one has been confirmed.
+GEN4_ALLOWED_COMMANDS: frozenset[int] = frozenset()
 
 # Commands that erase data, restart the strap, change its pairing, name or
 # sensors, or load firmware or certificates. They are never built, whatever
@@ -211,6 +206,9 @@ class EventId(IntEnum):
 # Version byte of the stored record this integration decodes on generation 5.
 HISTORY_RECORD_VERSION_GEN5 = 18
 HISTORY_RECORD_FRAME_LENGTH_GEN5 = 124
+# And of the one that holds a piece of the pulse waveform. It is known, and read
+# past: nothing in it is used.
+HISTORY_WAVEFORM_VERSION_GEN5 = 26
 
 # First buzz effect, then a pause, in the haptic driver's effect numbering.
 GEN5_HAPTIC_EFFECTS = bytes([47, 152, 0, 0, 0, 0, 0, 0])

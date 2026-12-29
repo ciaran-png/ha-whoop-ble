@@ -8,7 +8,8 @@ the end of its serial number.
 A strap is set up in one of two modes. Broadcast mode only reads the standard
 heart rate and battery services, next to the WHOOP app. Standalone mode talks
 to the strap in place of the app, and asks one more question: whether the
-records the strap has stored are left alone or read and cleared.
+records the strap has stored are left alone or read and cleared. It is not
+offered for a WHOOP 4.0, on which its commands have not been tested.
 """
 
 from typing import Any, override
@@ -84,24 +85,21 @@ def _mode_schema(default: Mode) -> probatio.Schema:
 
 
 def _standalone_schema(
-    stored_records: StoredRecords | None,
-    live_heart_rate: bool,
-    generation: Generation | None,
+    stored_records: StoredRecords | None, live_heart_rate: bool
 ) -> probatio.Schema:
-    fields: dict[Any, Any] = {}
-    # A generation 4 strap's stored records are not read, so there is nothing
-    # to choose.
-    if generation is not Generation.GEN4:
-        # Leaving the records alone is the default: reading them makes the
-        # strap discard them, which has to be a choice the user makes.
-        chosen = stored_records or DEFAULT_STORED_RECORDS
-        fields[probatio.Required(CONF_STORED_RECORDS, default=chosen.value)] = (
-            STORED_RECORDS_SELECTOR
-        )
-    fields[probatio.Required(CONF_LIVE_HEART_RATE, default=live_heart_rate)] = (
-        BooleanSelector()
+    # Leaving the records alone is the default: reading them makes the strap
+    # discard them, which has to be a choice the user makes.
+    chosen = stored_records or DEFAULT_STORED_RECORDS
+    return probatio.Schema(
+        {
+            probatio.Required(
+                CONF_STORED_RECORDS, default=chosen.value
+            ): STORED_RECORDS_SELECTOR,
+            probatio.Required(
+                CONF_LIVE_HEART_RATE, default=live_heart_rate
+            ): BooleanSelector(),
+        }
     )
-    return probatio.Schema(fields)
 
 
 class WhoopBleConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -137,6 +135,12 @@ class WhoopBleConfigFlow(ConfigFlow, domain=DOMAIN):
             self._classification.kind is DeviceKind.POWERPACK,
             self._classification.serial_tail,
         )
+
+    @property
+    def _broadcast_only(self) -> bool:
+        """Return whether the strap is one that standalone mode is not for."""
+        assert self._classification is not None
+        return self._classification.generation is Generation.GEN4
 
     @callback
     def _async_refresh(self) -> None:
@@ -271,6 +275,12 @@ class WhoopBleConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Choose how Home Assistant talks to the strap."""
+        # A later advertisement may have told the generation.
+        placeholders = self._placeholders()
+        if self._broadcast_only and (
+            user_input is None or user_input[CONF_MODE] == Mode.STANDALONE
+        ):
+            return await self.async_step_broadcast_only()
         if user_input is not None:
             self._options = {CONF_MODE: user_input[CONF_MODE]}
             if user_input[CONF_MODE] == Mode.STANDALONE:
@@ -281,25 +291,36 @@ class WhoopBleConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="strap",
             data_schema=_mode_schema(DEFAULT_MODE),
-            description_placeholders=self._placeholders(),
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_broadcast_only(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Confirm adding a strap that is only used next to the WHOOP app."""
+        if user_input is not None:
+            return self._async_create()
+        if MARKS_CONFIRM_ONLY:
+            self._set_confirm_only()
+        return self.async_show_form(
+            step_id="broadcast_only", description_placeholders=self._placeholders()
         )
 
     async def async_step_standalone(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Choose what a standalone strap's stored records are used for."""
-        assert self._classification is not None
+        # A later advertisement may have told the generation since the last
+        # step, or while this form was open.
+        placeholders = self._placeholders()
+        if self._broadcast_only:
+            return await self.async_step_broadcast_only()
         if user_input is not None:
             self._options.update(user_input)
             return self._async_create()
-        # What the form asks depends on the generation, which a later
-        # advertisement may have settled since the last step.
-        placeholders = self._placeholders()
         return self.async_show_form(
             step_id="standalone",
-            data_schema=_standalone_schema(
-                None, DEFAULT_LIVE_HEART_RATE, self._classification.generation
-            ),
+            data_schema=_standalone_schema(None, DEFAULT_LIVE_HEART_RATE),
             description_placeholders=placeholders,
         )
 
@@ -310,10 +331,9 @@ class WhoopBleConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         self._async_refresh()
         found = self._classification
-        if found.generation is Generation.GEN4:
-            # Its stored records are never read, whatever an earlier form
-            # asked.
-            self._options.pop(CONF_STORED_RECORDS, None)
+        if self._broadcast_only:
+            # Whatever an earlier form asked.
+            self._options = {CONF_MODE: Mode.BROADCAST.value}
         return self.async_create_entry(
             title=self._title,
             data={
@@ -332,12 +352,22 @@ class WhoopBleOptionsFlow(OptionsFlowWithReload):
         """Initialize the options flow."""
         self._options: dict[str, Any] = {}
 
+    @property
+    def _broadcast_only(self) -> bool:
+        """Return whether the strap is one that standalone mode is not for.
+
+        A session can tell the generation while the form is open.
+        """
+        return self.config_entry.data.get(CONF_GENERATION) == Generation.GEN4
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Choose the mode."""
         if self.config_entry.data.get(CONF_KIND) != DeviceKind.STRAP:
             return self.async_abort(reason="no_options")
+        if self._broadcast_only:
+            return await self.async_step_broadcast_only()
         if user_input is not None:
             self._options = {CONF_MODE: user_input[CONF_MODE]}
             if user_input[CONF_MODE] == Mode.STANDALONE:
@@ -346,21 +376,29 @@ class WhoopBleOptionsFlow(OptionsFlowWithReload):
         current = Mode(self.config_entry.options.get(CONF_MODE, DEFAULT_MODE))
         return self.async_show_form(step_id="init", data_schema=_mode_schema(current))
 
+    async def async_step_broadcast_only(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Say that there is one mode for this strap, and save it."""
+        if user_input is not None:
+            return self.async_create_entry(data={CONF_MODE: Mode.BROADCAST.value})
+        return self.async_show_form(step_id="broadcast_only")
+
     async def async_step_standalone(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Choose what a standalone strap's stored records are used for."""
+        if self._broadcast_only:
+            return await self.async_step_broadcast_only()
         if user_input is not None:
             self._options.update(user_input)
             return self.async_create_entry(data=self._options)
         options = self.config_entry.options
         stored = options.get(CONF_STORED_RECORDS)
-        generation = self.config_entry.data.get(CONF_GENERATION)
         return self.async_show_form(
             step_id="standalone",
             data_schema=_standalone_schema(
                 StoredRecords(stored) if stored else None,
                 options.get(CONF_LIVE_HEART_RATE, DEFAULT_LIVE_HEART_RATE),
-                Generation(generation) if generation else None,
             ),
         )

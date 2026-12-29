@@ -1045,8 +1045,6 @@ async def test_generation_4_frames_are_handed_on(rig: RigFactory) -> None:
     sample = live_heart_rate_content(71, (850,))
     made.strap.send(UUID_GEN4_DATA, sample)
     assert made.packets == [(Channel.DATA, Packet(G4, sample))]
-    reply = await made.link.request(Command.GET_BATTERY_LEVEL, b"\x00")
-    assert struct.unpack_from("<H", reply.body)[0] == 871
 
 
 async def test_two_frames_in_one_notification_are_both_handed_on(
@@ -1251,20 +1249,17 @@ async def test_the_tap_gets_nothing_of_a_frame_that_does_not_verify(
     assert made.packets == seen
 
 
-@pytest.mark.parametrize("generation", [G5, G4])
-async def test_a_link_without_a_tap_works_as_one_with_a_tap(
-    rig: RigFactory, generation: Generation
-) -> None:
+async def test_a_link_without_a_tap_works_as_one_with_a_tap(rig: RigFactory) -> None:
     seen: list[tuple[Channel, Packet]] = []
     tapped = await rig(
-        SimStrap(STRAP_ADDRESS, generation=generation, battery=64),
+        SimStrap(STRAP_ADDRESS, battery=64),
         on_any_packet=lambda channel, packet: seen.append((channel, packet)),
     )
     plain = await rig(
-        SimStrap(STRAP_ADDRESS, generation=generation, battery=64),
+        SimStrap(STRAP_ADDRESS, battery=64),
         on_any_packet=None,
     )
-    default = await rig(SimStrap(STRAP_ADDRESS, generation=generation, battery=64))
+    default = await rig(SimStrap(STRAP_ADDRESS, battery=64))
     sample = live_heart_rate_content(71, (1000,))
 
     replies = []
@@ -1277,7 +1272,7 @@ async def test_a_link_without_a_tap_works_as_one_with_a_tap(
     assert replies[0] == replies[1] == replies[2]
     assert replies[0].ok
     assert tapped.packets == plain.packets == default.packets
-    assert tapped.packets == [(Channel.DATA, Packet(generation, sample))]
+    assert tapped.packets == [(Channel.DATA, Packet(G5, sample))]
     assert tapped.link.statistics == plain.link.statistics == default.link.statistics
     assert tapped.strap.commands == plain.strap.commands == default.strap.commands
     # Only the tap saw the response as well.
@@ -1300,14 +1295,16 @@ async def test_a_blocked_command_is_never_written(
         with pytest.raises(CommandNotAllowedError, match="is never sent"):
             await made.link.request(command, b"\x00")  # type: ignore[arg-type]
     assert made.strap.commands == []
-    assert (await made.link.request(Command.GET_BATTERY_LEVEL, b"\x00")).ok
+    assert made.strap.raw_writes == []
+    if generation is G5:
+        assert (await made.link.request(Command.GET_BATTERY_LEVEL, b"\x00")).ok
 
 
 @pytest.mark.parametrize(
     ("generation", "allowed"),
     [
         (G5, {3, 10, 19, 20, 22, 23, 26, 34, 48, 84, 145, 151}),
-        (G4, {3, 26, 79}),
+        (G4, set()),
     ],
 )
 async def test_nothing_outside_the_list_of_the_generation_is_written(

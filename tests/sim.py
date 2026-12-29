@@ -262,6 +262,7 @@ class FakeClient:
         self, uuid: str, data: bytes, response: bool = False
     ) -> None:
         self._require_connection()
+        self._device.raw_writes.append((uuid, bytes(data)))
         await self._device.written(self, uuid, bytes(data))
 
     async def pair(self) -> None:
@@ -301,6 +302,8 @@ class SimDevice:
     def __init__(self, address: str) -> None:
         self.address = address
         self.clients: list[FakeClient] = []
+        # Everything written to a characteristic, before it is looked at.
+        self.raw_writes: list[tuple[str, bytes]] = []
         self.connections = 0
         # How often a client was told to forget the services it remembers.
         self.caches_cleared = 0

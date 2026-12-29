@@ -13,7 +13,8 @@ talk over Bluetooth LE, and how sure it is of each part.
 
 "Generation 5" is the WHOOP 5.0 and MG, "generation 4" the WHOOP 4.0. No
 generation 4 strap and no MG has been recorded: everything said about them is
-unseen.
+unseen. This integration sends no commands to a generation 4 strap: it reads,
+and subscribes to, its standard Bluetooth services.
 
 All integers are little-endian.
 
@@ -153,6 +154,10 @@ AA 01 08 00 00 01 E6 71 | 23 01 91 01 | 36 3E 5C 8D
 
 ## Commands this integration sends
 
+To a generation 5 strap in standalone mode only. None is sent to a generation 4
+strap, and the code that builds frames refuses every one for it: neither the
+generation 4 frame nor the effect of a command has been confirmed on a WHOOP 4.0.
+
 A response body is given without the zero padding of its frame. Offsets in a
 body count from its first byte, the one after the result.
 
@@ -164,9 +169,8 @@ body count from its first byte, the one after the result.
 | 151 | PowerPack the strap knows | `01` | Present `u8@1`, address 6 bytes `@2`, serial 16 bytes `@8`, raw charge `u16@24` | Seen |
 | 48 | Push events | `01` | None | Seen |
 | 3 | Live heart rate on or off | `01` or `00` | None | Seen |
-| 26 | Battery level | `00` | Generation 5: whole percent `u32`. Generation 4: tenths of a percent `u16` | Seen on generation 5 |
-| 19 | Buzz, generation 5 | `01`, eight effect bytes `2F 98 00 00 00 00 00 00`, `u16` zero, pulses minus one | A pending response, then success | Seen, as sent by the WHOOP app |
-| 79 | Buzz, generation 4 | `01 01 00 00 00` | | Unseen |
+| 26 | Battery level | `00` | Whole percent `u32`. According to protocol research generation 4 answers in tenths of a percent, `u16`; the code can read that answer and never asks for it | Seen on generation 5 |
+| 19 | Buzz | `01`, eight effect bytes `2F 98 00 00 00 00 00 00`, `u16` zero, pulses minus one | A pending response, then success | Seen, as sent by the WHOOP app |
 | 34 | Range of stored records | `00` | Read page `u32@5`, write page `u32@9`, trim page `u32@13`, capacity in pages `u32@21`. A pending response comes first. The strap sends from the trim page | Seen |
 | 22 | Send stored records | `00` | One byte, `0B` | Seen |
 | 23 | Acknowledge a batch | `01` and the 8-byte token of the batch | None | Seen, as sent by the WHOOP app |
@@ -268,7 +272,9 @@ This integration therefore asks for a connection interval of 400 ms once a
 session is open, where the adapter or proxy takes such a request, keeps the
 frames of a batch that came up short, asks for the batch again once the strap
 has stopped repeating its end marker, and acknowledges the batch when as many
-different frames are in hand as the end marker announces. A batch of which
+different frames are in hand as the end marker announces, unless every stored
+record in it is of a kind that is not known (see
+[below](#version-26-a-pulse-waveform)). A batch of which
 frames stay missing after eight sendings is left for the next transfer. An end
 marker that the strap repeated before the acknowledgement reached it is passed
 over.
@@ -417,7 +423,9 @@ bursts, with a median difference of 1 bpm. This integration reads these
 records past and uses nothing in them.
 
 Other versions, and the stored records of a generation 4 strap, are not
-decoded, and a generation 4 strap's stored records are never requested.
+decoded, and a generation 4 strap's stored records are never requested. A batch
+whose stored records are all of other versions than 18 and 26, or of version 18
+with another length, is not acknowledged: the transfer is stopped, and the records stay on the strap.
 
 ## Commands that are never sent
 

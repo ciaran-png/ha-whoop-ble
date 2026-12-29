@@ -50,7 +50,7 @@ You choose a mode when you add a strap, and can change it later under
 
 | | Broadcast mode | Standalone mode |
 | --- | --- | --- |
-| **For** | A strap you use with the WHOOP app | A strap the WHOOP app no longer connects to |
+| **For** | A strap you use with the WHOOP app | A WHOOP 5.0 or MG that the WHOOP app no longer connects to. Not for a WHOOP 4.0 |
 | **How** | Home Assistant connects next to the app and reads the standard Bluetooth heart rate and battery services | Home Assistant talks to the strap in place of the app |
 | **You need** | *Heart Rate Broadcast* turned on for the strap in the WHOOP app | The strap paired with Home Assistant, see [Pairing](#choosing-the-mode) |
 | **You get** | Heart rate once a second, heart rate variability, battery, and whether the strap is connected | The same, plus on-wrist, charging, PowerPack attached, battery voltage, a double tap event, a wrist buzz, and optionally skin temperature, steps, activity, the strap's own sleep state, blood oxygen, and an estimate of sleep stages and of a night's figures |
@@ -139,9 +139,10 @@ were connected.
   compared.
 - **WHOOP MG.** According to protocol research it uses the same Bluetooth
   service as the 5.0. Not tested.
-- **WHOOP 4.0.** Implemented from protocol research, with no hardware and no
-  recording: broadcast mode, and in standalone mode battery, live heart rate
-  and the wrist buzz only. Its stored records are never read.
+- **WHOOP 4.0.** Broadcast mode only, and not tested: it reads the standard
+  Bluetooth heart rate and battery services and sends the strap no commands.
+  Standalone mode is not available for it. Its commands are known from protocol
+  research only, and none has been confirmed on a WHOOP 4.0.
 - **Battery life** of a strap that Home Assistant stays connected to.
 
 The test suite runs on Home Assistant 2026.10.4 and 2026.12.3.
@@ -391,7 +392,8 @@ after one that was recorded.
   with `active: true`, or a Bluetooth adapter Home Assistant can connect
   with (it should work, but only a proxy has been tried). A strap takes one of
   the proxy's connections for as long as it is in range.
-- A WHOOP 5.0 strap. WHOOP MG and WHOOP 4.0 are implemented but untested, see
+- A WHOOP 5.0 strap. A WHOOP MG should work and is untested. A WHOOP 4.0 can
+  only be used in broadcast mode, which is untested on it too, see
   [How well is it tested?](#how-well-is-it-tested)
 - For broadcast mode: *Heart Rate Broadcast* turned on for the strap in the
   WHOOP app.
@@ -447,6 +449,12 @@ address. Use **Ignore** for devices that are not yours.
   </picture>
 </p>
 
+Standalone mode is not available for a WHOOP 4.0. A strap recognized as one is
+not asked and is used in broadcast mode. A strap may not say which model it is
+until it is connected: if you are asked, choose broadcast mode for a WHOOP 4.0.
+One that is set up in standalone mode all the same, or was with version 0.5.3 or
+earlier, is used in broadcast mode too, and a repair notice says so.
+
 Standalone mode then asks what to do with the records the strap has stored,
 and whether to ask for a live heart rate.
 
@@ -463,7 +471,7 @@ and whether to ask for a live heart rate.
   estimate of sleep, and the history of the time the strap was away.
 - **Read them here and clear them from the strap.** The strap stores one
   record a second. Home Assistant reads them every two minutes and
-  acknowledges each batch, which makes the strap discard it. Those records
+  acknowledges each batch it could read, which makes the strap discard it. Those records
   then never reach the WHOOP app, and this cannot be undone. Choose it only
   for a strap you no longer use with the app.
 - **Live heart rate** (on by default) asks the strap for a reading every
@@ -581,7 +589,7 @@ data:
 ```
 
 `pulses` is 1 to 8 on a WHOOP 5.0 or MG (two is what was recorded; other
-counts are untested). A WHOOP 4.0 runs one fixed pattern.
+counts are untested). A WHOOP 4.0 cannot be buzzed.
 
 ## Example automations
 
@@ -640,19 +648,19 @@ offer the heart rate service, Home Assistant reads the battery, raises a
 repair notice, disconnects and tries again every five minutes, so that it
 does not hold a connection the WHOOP app may need.
 
-**Standalone mode** sends only these, and the code cannot build any other
-command:
+**Standalone mode** is for the WHOOP 5.0 and MG. It sends only these, and the
+code cannot build any other command, nor any command at all for a WHOOP 4.0:
 
 | Purpose | When |
 | --- | --- |
-| Open the session and read battery, serial number and firmware, with the newest revision of the command the strap accepts | On connecting (5.0, MG) |
-| Set the strap's clock to the current time | On connecting, and again if Home Assistant's own clock has jumped by more than two minutes since (5.0, MG) |
-| Read the on-wrist state and what the strap knows about its PowerPack | On connecting (5.0, MG) |
-| Ask for events to be pushed | On connecting (5.0, MG) |
+| Open the session and read battery, serial number and firmware, with the newest revision of the command the strap accepts | On connecting |
+| Set the strap's clock to the current time | On connecting, and again if Home Assistant's own clock has jumped by more than two minutes since |
+| Read the on-wrist state and what the strap knows about its PowerPack | On connecting |
+| Ask for events to be pushed | On connecting |
 | Start and stop the live heart rate stream | With *Live heart rate* on: on connecting, and off again before disconnecting |
-| Read the battery level | Every ten minutes, and on connecting to a 4.0 |
+| Read the battery level | Every ten minutes |
 | Buzz the wrist | When you press the button or call the action |
-| Read the range of stored records, start and stop their transfer, acknowledge a batch | Only with *Read them here and clear them from the strap*, on a 5.0 or MG |
+| Read the range of stored records, start and stop their transfer, acknowledge a batch | Only with *Read them here and clear them from the strap* |
 
 Commands that restart or lock the strap, forget its pairings, rename it,
 discard or reposition its stored records, reset its sensors, or transfer
@@ -664,8 +672,12 @@ frames as its end marker announces, and has been taken in, with the token of
 that batch. In the first fifteen minutes after a start, records that lie ahead
 of Home Assistant's clock are left on the strap: the clock may not be set yet.
 A batch that came up short is asked for again, up to eight sendings in
-all, and put together from what each brought. A batch that was still not
-acknowledged is sent again by the strap the next time.
+all, and put together from what each brought. A batch in which every stored
+record is of a version or length this integration does not know, as another
+firmware could send, is left on the strap: the read stops there, and the log
+says so. What the strap stored after it is not read either, until a version of
+this integration that knows those records is installed. A
+batch that was still not acknowledged is sent again by the strap the next time.
 
 What the records say is shown once per read, from the newest record: a strap
 that comes back after hours does not run the sensors through everything it
@@ -783,8 +795,8 @@ the author's own hardware. It contains no code, firmware or keys from WHOOP.
 
 One WHOOP 5.0 and one Wireless PowerPack have been checked. A report from any
 other strap, firmware or adapter is useful, whether everything works or
-nothing does: WHOOP MG and WHOOP 4.0 in particular, and standalone mode on any
-strap.
+nothing does: a WHOOP MG, a WHOOP 4.0 in broadcast mode, and standalone mode on
+any WHOOP 5.0 or MG in particular.
 
 1. Add the strap and let it run for a few minutes in the mode you use. If
    something only goes wrong now and then, wait until it has.

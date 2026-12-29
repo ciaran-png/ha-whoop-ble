@@ -14,6 +14,7 @@ from .const import (
     BLOOD_OXYGEN_MIN,
     HISTORY_RECORD_FRAME_LENGTH_GEN5,
     HISTORY_RECORD_VERSION_GEN5,
+    HISTORY_WAVEFORM_VERSION_GEN5,
     REST_STATE_LABELS,
     Command,
     CommandResult,
@@ -291,6 +292,23 @@ def parse_history_marker(packet: Packet) -> HistoryMarker | None:
         (count,) = struct.unpack_from("<I", content, 9)
         token = bytes(content[13:21])
     return HistoryMarker(kind, timestamp, token, count)
+
+
+def is_known_history_record(packet: Packet) -> bool:
+    """Return whether a stored record is of a kind this integration knows.
+
+    That is one it decodes, or the pulse waveform, which it reads past.
+    """
+    content = packet.content
+    if (
+        packet.generation is not Generation.GEN5
+        or packet.packet_type != PacketType.HISTORICAL_DATA
+        or len(content) < 2
+    ):
+        return False
+    if content[1] == HISTORY_RECORD_VERSION_GEN5:
+        return len(content) == _HISTORY_RECORD_CONTENT_GEN5
+    return content[1] == HISTORY_WAVEFORM_VERSION_GEN5
 
 
 def parse_history_record(packet: Packet) -> HistoryRecord | None:

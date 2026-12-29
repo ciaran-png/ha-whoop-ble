@@ -29,7 +29,7 @@ from .backfill import RECORD_KEYS, PastValue
 from .coordinator import WhoopConfigEntry, WhoopCoordinator
 from .entity import WhoopEntity, async_remove_stale_entities
 from .models import WhoopState
-from .protocol import DeviceKind, Generation
+from .protocol import DeviceKind
 from .protocol.const import ACTIVITY_LABELS, REST_STATE_LABELS
 from .sleep import AWAKE, DEEP, LIGHT, REM, STAGES, SleepSummary
 
@@ -351,11 +351,7 @@ class WhoopSensor(WhoopEntity, SensorEntity):
         if description.key == "battery":
             # A generation 5 strap reports tenths of a percent to a session
             # in standalone mode. Everything else reports whole percent.
-            tenths = (
-                coordinator.standalone
-                and coordinator.state.generation is not Generation.GEN4
-            )
-            self._attr_suggested_display_precision = 1 if tenths else 0
+            self._attr_suggested_display_precision = 1 if coordinator.standalone else 0
         self._past: object = _NOW
 
     async def async_added_to_hass(self) -> None:

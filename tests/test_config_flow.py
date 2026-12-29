@@ -110,6 +110,7 @@ BROADCAST = {CONF_MODE: "broadcast"}
 ADD: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "powerpack": ({}, {}),
     "strap": (BROADCAST, BROADCAST),
+    "broadcast_only": ({}, BROADCAST),
 }
 
 # The entities every strap has, those only a standalone strap has, and those
@@ -631,7 +632,7 @@ async def test_home_assistant_discovers_captured_advertisement(
         pytest.param(
             None,
             [GEN4_SERVICE],
-            "strap",
+            "broadcast_only",
             STRAP_WITHOUT_SERIAL,
             _data("strap", 4, None),
             id="generation_4_service",
@@ -1027,19 +1028,17 @@ async def test_standalone_step_only_takes_its_choices(
     assert hass.config_entries.async_entries(DOMAIN) == []
 
 
-async def test_generation_4_strap_has_no_stored_records_question(
-    hass: HomeAssistant,
+@pytest.mark.parametrize("opened", [True, False], ids=["opened", "submitted_unopened"])
+async def test_generation_4_strap_is_not_offered_standalone_mode(
+    hass: HomeAssistant, opened: bool
 ) -> None:
-    result = await _async_start_standalone(hass, GEN4_SERVICE_INFO)
+    result = await _async_discover(hass, GEN4_SERVICE_INFO)
+    if opened:
+        result = await _async_show(hass, result["flow_id"])
 
-    _assert_form(result, "standalone", _placeholders(STRAP_TITLE, GEN4_ADDRESS))
-    assert _defaults(result) == {CONF_LIVE_HEART_RATE: True}
-
-    with pytest.raises(InvalidData):
-        await _async_submit(
-            hass, result["flow_id"], {CONF_STORED_RECORDS: "read_and_clear"}
-        )
-    assert hass.config_entries.async_entries(DOMAIN) == []
+    # There is no choice of a mode: the form has no fields.
+    _assert_form(result, "broadcast_only", _placeholders(STRAP_TITLE, GEN4_ADDRESS))
+    assert result["data_schema"] is None
 
     result = await _async_submit(hass, result["flow_id"], {})
 
@@ -1048,10 +1047,26 @@ async def test_generation_4_strap_has_no_stored_records_question(
         title=STRAP_TITLE,
         address=GEN4_ADDRESS,
         data=_data("strap", 4),
-        options={CONF_MODE: "standalone", CONF_LIVE_HEART_RATE: True},
+        options=BROADCAST,
     )
-    assert entry.runtime_data.standalone
-    assert not entry.runtime_data.reads_stored_records
+    assert not entry.runtime_data.standalone
+
+
+async def test_generation_4_strap_does_not_take_standalone_mode(
+    hass: HomeAssistant,
+) -> None:
+    result = await _async_discover(hass, GEN4_SERVICE_INFO)
+
+    # As a client that does not look at the form could send it.
+    result = await _async_submit(hass, result["flow_id"], {CONF_MODE: "standalone"})
+
+    _assert_entry(
+        result,
+        title=STRAP_TITLE,
+        address=GEN4_ADDRESS,
+        data=_data("strap", 4),
+        options=BROADCAST,
+    )
 
 
 # --- The serial number, once the device advertises it --------------------------
@@ -1341,15 +1356,17 @@ async def test_generation_found_at_discovery_is_kept(
     await _async_hear(hass, later)
 
     # The serial number is taken, the generation is not.
-    result = await _async_submit(hass, flow_id, {CONF_MODE: "standalone"})
+    if generation == 4:
+        result = await _async_show(hass, flow_id)
+    else:
+        result = await _async_submit(hass, flow_id, {CONF_MODE: "standalone"})
     _assert_form(
         result,
-        "standalone",
+        "broadcast_only" if generation == 4 else "standalone",
         _placeholders(
             STRAP_TITLE, STRAP_ADDRESS, rssi=later.rssi, scanner=SOURCE_LOCAL
         ),
     )
-    assert (CONF_STORED_RECORDS in _defaults(result)) is (generation != 4)
     assert _context(hass, flow_id)["title_placeholders"] == {"name": STRAP_TITLE}
 
     result = await _async_submit(hass, flow_id, {})
@@ -1436,12 +1453,14 @@ async def test_generation_is_taken_from_later_advertisement(
         result = await _async_show(hass, flow_id)
         _assert_form(
             result,
-            "strap",
+            "broadcast_only" if generation == 4 else "strap",
             _placeholders(
                 STRAP_TITLE, STRAP_ADDRESS, rssi=later.rssi, scanner=SOURCE_LOCAL
             ),
         )
-    result = await _async_submit(hass, flow_id, BROADCAST)
+    result = await _async_submit(
+        hass, flow_id, {} if opened and generation == 4 else BROADCAST
+    )
 
     _assert_entry(
         result,
@@ -1455,46 +1474,45 @@ async def test_generation_is_taken_from_later_advertisement(
 
 
 @pytest.mark.parametrize("opened", [True, False], ids=["opened", "submitted_unopened"])
-async def test_standalone_step_of_strap_that_turned_out_to_be_generation_4(
+async def test_strap_step_of_strap_that_turned_out_to_be_generation_4(
     hass: HomeAssistant, opened: bool
 ) -> None:
     await _async_hear(hass, STRAP_BROADCAST.service_info())
     (flow,) = _flows(hass)
     flow_id = flow["flow_id"]
+    assert flow["step_id"] == "strap"
     # The strap step was shown for a strap of unknown generation. Since
     # then the strap has advertised the service of generation 4.
     later = make_service_info(service_uuids=[GEN4_SERVICE])
     await _async_hear(hass, later)
 
     if opened:
-        await _async_show(hass, flow_id)
-    result = await _async_submit(hass, flow_id, {CONF_MODE: "standalone"})
+        result = await _async_show(hass, flow_id)
+    else:
+        result = await _async_submit(hass, flow_id, {CONF_MODE: "standalone"})
 
-    # The stored records of that generation are not read: the form that
-    # follows has no question about them.
+    # The form that follows says that standalone mode is not for it.
     _assert_form(
         result,
-        "standalone",
+        "broadcast_only",
         _placeholders(
             STRAP_TITLE, STRAP_ADDRESS, rssi=later.rssi, scanner=SOURCE_LOCAL
         ),
     )
-    assert _defaults(result) == {CONF_LIVE_HEART_RATE: True}
-    with pytest.raises(InvalidData):
-        await _async_submit(hass, flow_id, {CONF_STORED_RECORDS: "read_and_clear"})
+    assert hass.config_entries.async_entries(DOMAIN) == []
 
     result = await _async_submit(hass, flow_id, {})
 
-    entry = _assert_entry(
+    _assert_entry(
         result,
         title=STRAP_TITLE,
         address=STRAP_ADDRESS,
         data=_data("strap", 4),
-        options={CONF_MODE: "standalone", CONF_LIVE_HEART_RATE: True},
+        options=BROADCAST,
     )
-    assert not entry.runtime_data.reads_stored_records
 
 
+@pytest.mark.parametrize("opened", [True, False], ids=["opened", "submitted_unopened"])
 @pytest.mark.parametrize(
     "chosen",
     [
@@ -1503,33 +1521,40 @@ async def test_standalone_step_of_strap_that_turned_out_to_be_generation_4(
         pytest.param({CONF_STORED_RECORDS: "read_and_clear"}, id="read_and_clear"),
     ],
 )
-async def test_stored_records_choice_of_strap_that_turned_out_to_be_generation_4(
-    hass: HomeAssistant, chosen: dict[str, Any]
+async def test_standalone_step_of_strap_that_turned_out_to_be_generation_4(
+    hass: HomeAssistant, chosen: dict[str, Any], opened: bool
 ) -> None:
     await _async_hear(hass, STRAP_BROADCAST.service_info())
     (flow,) = _flows(hass)
     flow_id = flow["flow_id"]
     result = await _async_submit(hass, flow_id, {CONF_MODE: "standalone"})
-    # Nothing tells the generation yet: the form asks about stored records.
+    # Nothing tells the generation yet: the form is that of standalone mode.
     assert _defaults(result) == {
         CONF_STORED_RECORDS: "keep",
         CONF_LIVE_HEART_RATE: True,
     }
 
-    # While the form is open the strap advertises the service of generation
-    # 4, whose stored records are not read.
+    # While the form is open the strap advertises the service of generation 4.
     await _async_hear(hass, make_service_info(service_uuids=[GEN4_SERVICE]))
-    result = await _async_submit(hass, flow_id, chosen)
+    if opened:
+        result = await _async_show(hass, flow_id)
+    else:
+        result = await _async_submit(hass, flow_id, chosen)
 
-    # What the form asked is not stored for a strap it does not apply to.
-    entry = _assert_entry(
+    # Nothing is added before the user has seen that this mode is not for it.
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "broadcast_only"
+    assert hass.config_entries.async_entries(DOMAIN) == []
+
+    result = await _async_submit(hass, flow_id, {})
+
+    _assert_entry(
         result,
         title=STRAP_TITLE,
         address=STRAP_ADDRESS,
         data=_data("strap", 4),
-        options={CONF_MODE: "standalone", CONF_LIVE_HEART_RATE: True},
+        options=BROADCAST,
     )
-    assert not entry.runtime_data.reads_stored_records
 
 
 async def test_stored_records_choice_of_strap_that_turned_out_to_be_generation_5(
@@ -1738,7 +1763,7 @@ async def test_user_step_leaves_configured_devices_out(hass: HomeAssistant) -> N
         ),
         pytest.param(
             GEN4_SERVICE_INFO,
-            "strap",
+            "broadcast_only",
             STRAP_TITLE,
             _data("strap", 4),
             id="generation_4_strap",
@@ -2216,18 +2241,24 @@ async def test_options_show_what_is_stored(
 
 
 @pytest.mark.parametrize(
-    ("options", "live_heart_rate"),
+    "options",
     [
-        pytest.param(BROADCAST, True, id="broadcast"),
+        pytest.param(BROADCAST, id="broadcast"),
         pytest.param(
-            {CONF_MODE: "standalone", CONF_LIVE_HEART_RATE: False},
-            False,
-            id="standalone",
+            {CONF_MODE: "standalone", CONF_LIVE_HEART_RATE: False}, id="standalone"
+        ),
+        pytest.param(
+            {
+                CONF_MODE: "standalone",
+                CONF_STORED_RECORDS: "read_and_clear",
+                CONF_LIVE_HEART_RATE: True,
+            },
+            id="read_and_clear",
         ),
     ],
 )
-async def test_options_of_generation_4_strap_have_no_stored_records_question(
-    hass: HomeAssistant, options: dict[str, Any], live_heart_rate: bool
+async def test_options_of_generation_4_strap_only_have_broadcast_mode(
+    hass: HomeAssistant, options: dict[str, Any]
 ) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -2239,17 +2270,51 @@ async def test_options_of_generation_4_strap_have_no_stored_records_question(
     entry.add_to_hass(hass)
 
     result = await _async_options(hass, entry)
-    result = await _async_submit_options(
-        hass, result["flow_id"], {CONF_MODE: "standalone"}
-    )
-
-    _assert_form(result, "standalone")
-    assert _defaults(result) == {CONF_LIVE_HEART_RATE: live_heart_rate}
-    with pytest.raises(InvalidData):
-        await _async_submit_options(
-            hass, result["flow_id"], {CONF_STORED_RECORDS: "read_and_clear"}
-        )
+    _assert_form(result, "broadcast_only")
+    assert result["data_schema"] is None
     assert dict(entry.options) == options
+
+    result = await _async_submit_options(hass, result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(entry.options) == BROADCAST
+
+
+@pytest.mark.parametrize("step", ["init", "standalone"])
+async def test_options_of_strap_that_turned_out_to_be_generation_4(
+    hass: HomeAssistant, step: str
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=STRAP_TITLE,
+        unique_id=GEN4_ADDRESS,
+        data=_data("strap", None),
+        options=BROADCAST,
+    )
+    entry.add_to_hass(hass)
+    result = await _async_options(hass, entry)
+    if step == "standalone":
+        result = await _async_submit_options(
+            hass, result["flow_id"], {CONF_MODE: "standalone"}
+        )
+    assert result["step_id"] == step
+
+    # A session learns the generation while the form is open.
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_GENERATION: 4}
+    )
+    chosen = (
+        {CONF_MODE: "standalone"}
+        if step == "init"
+        else {CONF_STORED_RECORDS: "read_and_clear"}
+    )
+    result = await _async_submit_options(hass, result["flow_id"], chosen)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "broadcast_only"
+    assert dict(entry.options) == BROADCAST
+
+    result = await _async_submit_options(hass, result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(entry.options) == BROADCAST
 
 
 async def test_options_broadcast_to_standalone(

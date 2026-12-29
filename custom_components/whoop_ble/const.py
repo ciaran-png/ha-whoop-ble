@@ -22,7 +22,8 @@ class Mode(StrEnum):
     # Reads the standard heart rate and battery services next to the WHOOP
     # app. Nothing is written to the strap.
     BROADCAST = "broadcast"
-    # Talks to the strap directly, in place of the WHOOP app.
+    # Talks to the strap directly, in place of the WHOOP app. Not for a
+    # generation 4 strap, on which its commands have not been tested.
     STANDALONE = "standalone"
 
 

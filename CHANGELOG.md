@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.4, 2026-12-29
+
+- A WHOOP 4.0 is used in broadcast mode only, and is sent no commands. Standalone mode could send it three: the live heart rate switch, the battery request and the wrist buzz. They were known from protocol research, and nobody had confirmed them on a WHOOP 4.0 with this integration. Standalone mode is no longer offered for one, in the setup or in the options. Where the strap turns out to be a WHOOP 4.0 only once it is connected, it is used in broadcast mode from that connection on. The code that builds commands refuses every one for a WHOOP 4.0.
+- A WHOOP 4.0 that was set up in standalone mode goes over to broadcast mode with the update, and a repair notice says so. It loses the buzz button, the double tap and the on-wrist, charging, PowerPack and battery voltage sensors, and its heart rate then needs Heart Rate Broadcast turned on in the WHOOP app. For a WHOOP 5.0 or MG nothing changes.
+- With *Read them here and clear them from the strap*, records of an unknown kind stay on the strap. A batch in which every stored record was of a version or length this integration does not know, as another firmware could send, used to be acknowledged, and the strap discarded what had not been read. Now the reading stops there and the log says so. What the strap stored after such a batch is not read either, until a version that knows those records is installed. The records a WHOOP 5.0 has been seen to send, of versions 18 and 26, are handled as before.
+
+Tested on Home Assistant 2026.10.4 and 2026.12.3 with a simulated strap and the recordings of a WHOOP 5.0. Not run on a strap.
+
 ## 0.5.3, 2026-12-28
 
 - The beat intervals are read as what they are, milliseconds. Until now they were taken for 1/1024 s, the unit of the Bluetooth heart rate service, and every interval came out 2.3 % too short. A run of 39 seconds had pointed to that unit; it was too short to tell. In four recorded nights there are 38 runs of ten minutes and more without a gap: in milliseconds each adds up to the strap's clock within 0.2 %, and all of them together within 0.02 %. Heart Rate Broadcast of a WHOOP 5.0 adds up to the clock as well, over two whole nights. The strap's own live stream was compared over seventeen seconds only: it carries the same numbers as the stored records.
