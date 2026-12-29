@@ -102,9 +102,9 @@ READABLE = {
 }
 NOTIFYING = {UUID_HEART_RATE_MEASUREMENT, UUID_BATTERY_LEVEL}
 
-# Intervals of 1000 ms and 1050 ms, in the 1/1024 s a strap counts in.
-TICKS_1000_MS = 1024
-TICKS_1050_MS = 1075
+# Two beat intervals, in milliseconds.
+BEAT_1000 = 1000
+BEAT_1050 = 1050
 
 
 class WatchedClient(FakeClient):
@@ -277,7 +277,7 @@ def send_ten_intervals(strap: SimStrap, heart_rate: int = 58) -> None:
     Nine steps of 50 ms: the root mean square of the steps is 50 ms.
     """
     for _ in range(5):
-        strap.send_heart_rate_measurement(heart_rate, (TICKS_1000_MS, TICKS_1050_MS))
+        strap.send_heart_rate_measurement(heart_rate, (BEAT_1000, BEAT_1050))
 
 
 class Clock:
@@ -474,11 +474,11 @@ async def test_intervals_drive_heart_rate_variability(
     # 50 ms, so the root mean square of the steps is 50 ms. Nine intervals
     # are one too few for a value.
     for _ in range(4):
-        strap.send_heart_rate_measurement(58, (TICKS_1000_MS, TICKS_1050_MS))
-    strap.send_heart_rate_measurement(58, (TICKS_1000_MS,))
+        strap.send_heart_rate_measurement(58, (BEAT_1000, BEAT_1050))
+    strap.send_heart_rate_measurement(58, (BEAT_1000,))
     assert hass.states.get(HRV).state == STATE_UNKNOWN
     assert coordinator.state.rr_interval == 1000
-    strap.send_heart_rate_measurement(58, (TICKS_1050_MS,))
+    strap.send_heart_rate_measurement(58, (BEAT_1050,))
     assert hass.states.get(HRV).state == "50.0"
     assert coordinator.state.rr_interval == 1050
 
@@ -496,10 +496,10 @@ async def test_intervals_drive_heart_rate_variability(
     assert hass.states.get(HRV).state == STATE_UNKNOWN
     assert coordinator.state.rr_interval is None
     for _ in range(4):
-        strap.send_heart_rate_measurement(58, (TICKS_1000_MS, TICKS_1050_MS))
-    strap.send_heart_rate_measurement(58, (TICKS_1000_MS,))
+        strap.send_heart_rate_measurement(58, (BEAT_1000, BEAT_1050))
+    strap.send_heart_rate_measurement(58, (BEAT_1000,))
     assert hass.states.get(HRV).state == STATE_UNKNOWN
-    strap.send_heart_rate_measurement(58, (TICKS_1050_MS,))
+    strap.send_heart_rate_measurement(58, (BEAT_1050,))
     assert hass.states.get(HRV).state == "50.0"
 
     await unload(hass, entry)
@@ -1311,7 +1311,7 @@ async def test_heart_rate_expires_while_the_session_stays_open(
     assert strap.sessions[-1].is_connected is True
 
     # The next notification brings both back.
-    strap.send_heart_rate_measurement(61, (TICKS_1000_MS,))
+    strap.send_heart_rate_measurement(61, (BEAT_1000,))
     assert states(hass) == shown | {HEART_RATE: "61", RR_INTERVAL: "1000"}
     assert history(events, HEART_RATE) == [STATE_UNKNOWN, "61"]
     assert history(events, RR_INTERVAL) == [STATE_UNKNOWN, "1000"]
@@ -1350,7 +1350,7 @@ async def test_expired_interval_stays_unknown_until_a_new_one_arrives(
     entry = await open_session(hass)
     await enable(hass, entry, RR_INTERVAL)
     coordinator = entry.runtime_data
-    strap.send_heart_rate_measurement(58, (TICKS_1050_MS,))
+    strap.send_heart_rate_measurement(58, (BEAT_1050,))
     assert hass.states.get(RR_INTERVAL).state == "1050"
     clock.advance(HEART_RATE_MAX_AGE + 1)
     await wait_for(lambda: hass.states.get(HEART_RATE).state == STATE_UNKNOWN)
@@ -1366,7 +1366,7 @@ async def test_expired_interval_stays_unknown_until_a_new_one_arrives(
         assert hass.states.get(RR_INTERVAL).state == STATE_UNKNOWN
         assert coordinator.state.rr_interval is None
 
-    strap.send_heart_rate_measurement(67, (TICKS_1000_MS,))
+    strap.send_heart_rate_measurement(67, (BEAT_1000,))
     assert hass.states.get(RR_INTERVAL).state == "1000"
     # From here on a reading without an interval keeps it again.
     strap.send_heart_rate_measurement(68)
@@ -1383,7 +1383,7 @@ async def test_ceiling_value_is_no_interval(
     await enable(hass, entry, RR_INTERVAL)
     coordinator = entry.runtime_data
     # 2400 is what the strap sends in place of an interval when it has no
-    # beat to report: 2344 ms, longer than a heart goes between two beats.
+    # beat to report: longer than a heart goes between two beats.
     ceiling = 2400
 
     # Before any interval, it leaves the sensor without one.
@@ -1394,8 +1394,8 @@ async def test_ceiling_value_is_no_interval(
     # Nine intervals: eight steps from one to the next, one too few for a
     # heart rate variability.
     for _ in range(4):
-        strap.send_heart_rate_measurement(58, (TICKS_1000_MS, TICKS_1050_MS))
-    strap.send_heart_rate_measurement(58, (TICKS_1000_MS,))
+        strap.send_heart_rate_measurement(58, (BEAT_1000, BEAT_1050))
+    strap.send_heart_rate_measurement(58, (BEAT_1000,))
     assert hass.states.get(RR_INTERVAL).state == "1000"
     assert hass.states.get(HRV).state == STATE_UNKNOWN
     events = async_capture_events(hass, EVENT_STATE_CHANGED)
@@ -1410,17 +1410,17 @@ async def test_ceiling_value_is_no_interval(
     assert history(events, RR_INTERVAL) == []
 
     # Next to a real interval it is passed over: the real one shows.
-    strap.send_heart_rate_measurement(60, (TICKS_1050_MS, ceiling))
+    strap.send_heart_rate_measurement(60, (BEAT_1050, ceiling))
     assert hass.states.get(RR_INTERVAL).state == "1050"
     # Ten intervals and then eleven, and still eight steps: across a ceiling
     # two intervals are not neighbors, and each of these two has one before
     # it.
     assert hass.states.get(HRV).state == STATE_UNKNOWN
-    strap.send_heart_rate_measurement(60, (TICKS_1000_MS,))
+    strap.send_heart_rate_measurement(60, (BEAT_1000,))
     assert hass.states.get(RR_INTERVAL).state == "1000"
     assert hass.states.get(HRV).state == STATE_UNKNOWN
     # The next interval follows one: the ninth step.
-    strap.send_heart_rate_measurement(60, (TICKS_1050_MS,))
+    strap.send_heart_rate_measurement(60, (BEAT_1050,))
     assert hass.states.get(HRV).state == "50.0"
     assert history(events, RR_INTERVAL) == ["1050", "1000", "1050"]
     assert history(events, HRV) == ["50.0"]
@@ -1457,7 +1457,7 @@ async def test_reading_of_zero_clears_the_interval(
     # A heart rate comes back before an interval does.
     strap.send_heart_rate_measurement(71)
     assert states(hass) == shown | {HEART_RATE: "71", RR_INTERVAL: STATE_UNKNOWN}
-    strap.send_heart_rate_measurement(72, (TICKS_1000_MS,))
+    strap.send_heart_rate_measurement(72, (BEAT_1000,))
     assert states(hass) == shown | {HEART_RATE: "72", RR_INTERVAL: "1000"}
 
     await unload(hass, entry)
@@ -1469,7 +1469,7 @@ async def test_reading_of_zero_with_an_interval_shows_none(
 ) -> None:
     entry = await open_session(hass)
     coordinator = entry.runtime_data
-    strap.send_heart_rate_measurement(0, (TICKS_1000_MS,))
+    strap.send_heart_rate_measurement(0, (BEAT_1000,))
     at_once = (coordinator.state.heart_rate, coordinator.state.rr_interval)
     clock.advance(3600)
     await asyncio.sleep(0.05)
@@ -1493,7 +1493,7 @@ async def test_heart_rate_expiry_follows_its_constants(
         coordinator = entry.runtime_data
         events = async_capture_events(hass, EVENT_STATE_CHANGED)
         sent = time.monotonic()
-        strap.send_heart_rate_measurement(97, (TICKS_1000_MS,))
+        strap.send_heart_rate_measurement(97, (BEAT_1000,))
         assert hass.states.get(HEART_RATE).state == "97"
 
         await wait_for(lambda: hass.states.get(HEART_RATE).state == STATE_UNKNOWN)
@@ -1537,13 +1537,13 @@ async def test_heart_rate_variability_expires_without_new_intervals(
 
     # The intervals it was computed from are gone with it: one new interval
     # does not bring the old value back, and nine are one too few for a new.
-    strap.send_heart_rate_measurement(58, (TICKS_1000_MS,))
+    strap.send_heart_rate_measurement(58, (BEAT_1000,))
     assert hass.states.get(HRV).state == STATE_UNKNOWN
     assert coordinator.state.rr_interval == 1000
     for _ in range(4):
-        strap.send_heart_rate_measurement(58, (TICKS_1050_MS, TICKS_1000_MS))
+        strap.send_heart_rate_measurement(58, (BEAT_1050, BEAT_1000))
     assert hass.states.get(HRV).state == STATE_UNKNOWN
-    strap.send_heart_rate_measurement(58, (TICKS_1050_MS,))
+    strap.send_heart_rate_measurement(58, (BEAT_1050,))
     assert hass.states.get(HRV).state == "50.0"
     assert history(events, HRV) == [STATE_UNKNOWN, "50.0"]
 

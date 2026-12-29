@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.3, 2026-12-28
+
+- The beat intervals are read as what they are, milliseconds. Until now they were taken for 1/1024 s, the unit of the Bluetooth heart rate service, and every interval came out 2.3 % too short. A run of 39 seconds had pointed to that unit; it was too short to tell. In four recorded nights there are 38 runs of ten minutes and more without a gap: in milliseconds each adds up to the strap's clock within 0.2 %, and all of them together within 0.02 %. Heart Rate Broadcast of a WHOOP 5.0 adds up to the clock as well, over two whole nights. The strap's own live stream was compared over seventeen seconds only: it carries the same numbers as the stored records.
+- With the update the numbers take a step. Heart rate variability, live and of the sleep, goes up by about 2.4 %; the respiratory rate goes down by about 2 %. On a single night it can be more or less, where a stage changes too: on one of the four, variability stayed as it was. Nothing about the wearer has changed. An automation with a limit on one of them may need a new one.
+- This is a correction by the clock, not a better match with the WHOOP app. Variability of the sleep is now within 4.5 ms of the app's on the four nights, where it was within 3.5. The respiratory rate lies a little further from the app's than before: 0.4 a minute on average, where it was 0.3, and 0.8 below it on the first night, where it was 0.4.
+- Sleep stages hardly change: 29 half minutes of the four nights have another one. They agree with the app in 80, 72, 70 and 70 % of half minutes, where 0.5.2 had 81, 72, 71 and 68 %. The method and its weights are the same. [docs/sleep-estimate.md](docs/sleep-estimate.md) has the new numbers.
+- What is already in the history and the long-term statistics stays as it was recorded, and so does the last sleep until the next one ends. A sleep that is going on during the update has intervals of both kinds in it.
+- Heart Rate Broadcast of a WHOOP 4.0 has not been seen. It is read in milliseconds too, as its live stream already was.
+
+Tested by replay on Home Assistant 2026.10.4 and 2026.12.3. Not run on a strap.
+
 ## 0.5.2, 2026-12-27
 
 - Reading the stored records goes on when the strap repeats the end of a batch that has just been acknowledged. A strap that has no acknowledgement yet repeats it every two and a half seconds, up to four times. Over a connection slow enough for that, the repeat was taken for the end of a batch that had never begun: the reading stopped, and went on two minutes later. No records were lost, but a strap with hours of them to hand over would not have caught up for as long as the connection stayed that slow. The repeat is now passed over.

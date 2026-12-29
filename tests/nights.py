@@ -238,8 +238,7 @@ def contents(records: list[HistoryRecord]) -> list[bytes]:
             skin_raw=round((record.skin_temperature_c or 0) * 100),
             rest_state=numbers[record.rest_state or "wake"],
             movement=record.movement_g or 0.0,
-            # A strap counts in 1/1024 s.
-            intervals=tuple(round(ms * 1024 / 1000) for ms in record.rr_intervals_ms),
+            intervals=record.rr_intervals_ms,
             oxygen=record.blood_oxygen or 0,
             gravity=record.gravity_g,
         )

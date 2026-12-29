@@ -1163,26 +1163,25 @@ async def test_live_heart_rate_is_shown_and_zero_means_unknown(
     assert coordinator.state.counters["heart_rate_samples"] == 4
 
 
-async def test_generation_5_intervals_count_in_1024ths_of_a_second(
+async def test_generation_5_intervals_count_in_milliseconds(
     hass: HomeAssistant, network: SimNetwork, start: Start
 ) -> None:
     strap = network.add(SimStrap(STRAP_ADDRESS))
     coordinator = await start(standalone_entry())
 
-    # 1024 and 1075 ticks are 1000 and 1050 ms.
     for _ in range(4):
-        strap.send_live_heart_rate(60, (1024, 1075))
+        strap.send_live_heart_rate(60, (1000, 1050))
     assert coordinator.state.rr_interval == 1050
     # Eight intervals are not enough for a value.
     assert coordinator.state.hrv_rmssd is None
     assert state_of(hass, "sensor", "hrv") == "unknown"
 
-    strap.send_live_heart_rate(60, (1024, 1075))
+    strap.send_live_heart_rate(60, (1000, 1050))
     assert coordinator.state.rr_interval == 1050
     assert coordinator.state.hrv_rmssd == 50.0
     assert state_of(hass, "sensor", "hrv") == "50.0"
 
-    strap.send_live_heart_rate(60, (1024,))
+    strap.send_live_heart_rate(60, (1000,))
     assert coordinator.state.rr_interval == 1000
 
 
@@ -1206,11 +1205,9 @@ async def test_generation_4_intervals_count_in_milliseconds(
 @pytest.mark.parametrize(
     ("generation", "beat", "ceiling", "too_short", "shown", "longer"),
     [
-        # Generation 5 counts in 1/1024 s: 1075 ticks are 1050 ms, 1125 are
-        # 1099 ms. The value a strap sends when it has no beat to report is
-        # 2400, or 2344 ms.
-        (G5, 1075, 2400, 300, 1050, 1099),
-        # Generation 4 counts in milliseconds.
+        # Milliseconds, on either generation. The value a strap sends when it
+        # has no beat to report is 2400.
+        (G5, 1050, 2400, 290, 1050, 1100),
         (G4, 1050, 2400, 290, 1050, 1100),
     ],
 )
@@ -1286,7 +1283,7 @@ async def test_heart_rate_variability_stays_while_no_intervals_arrive(
     strap = network.add(SimStrap(STRAP_ADDRESS))
     coordinator = await start(standalone_entry())
     for _ in range(5):
-        strap.send_live_heart_rate(60, (1024, 1075))
+        strap.send_live_heart_rate(60, (1000, 1050))
     assert state_of(hass, "sensor", "hrv") == "50.0"
 
     # The strap sends no intervals while the wrist moves.
@@ -1298,7 +1295,7 @@ async def test_heart_rate_variability_stays_while_no_intervals_arrive(
 
     # More intervals move it again: steps of 100 ms join the steps of 50 ms.
     for _ in range(5):
-        strap.send_live_heart_rate(60, (1024, 1126))
+        strap.send_live_heart_rate(60, (1000, 1100))
     assert coordinator.state.rr_interval == 1100
     assert coordinator.state.hrv_rmssd == 77.8
 
@@ -1308,7 +1305,7 @@ async def test_a_heart_rate_the_strap_stops_repeating_is_no_longer_shown(
 ) -> None:
     strap = network.add(SimStrap(STRAP_ADDRESS))
     coordinator = await start(standalone_entry())
-    strap.send_live_heart_rate(60, (1024, 1075))
+    strap.send_live_heart_rate(60, (1000, 1050))
     assert coordinator.state.rr_interval == 1050
 
     # For longer than a heart rate is kept, the strap goes on reporting.
@@ -1350,7 +1347,7 @@ async def test_the_time_a_heart_rate_is_kept_is_the_constant_of_the_moment(
         ),
     ):
         coordinator = await start(standalone_entry())
-        strap.send_live_heart_rate(71, (1024,))
+        strap.send_live_heart_rate(71, (1000,))
         started = time.monotonic()
         assert state_of(hass, "sensor", "heart_rate") == "71"
         await wait_for(lambda: coordinator.state.heart_rate is None, timeout=3)
@@ -1366,7 +1363,7 @@ async def test_a_heart_rate_variability_without_new_intervals_is_dropped_in_the_
     strap = network.add(SimStrap(STRAP_ADDRESS))
     coordinator = await start(standalone_entry())
     for _ in range(5):
-        strap.send_live_heart_rate(60, (1024, 1075))
+        strap.send_live_heart_rate(60, (1000, 1050))
     assert state_of(hass, "sensor", "hrv") == "50.0"
 
     # The strap goes on reporting the heart rate, without intervals. Short
@@ -1390,10 +1387,10 @@ async def test_a_heart_rate_variability_without_new_intervals_is_dropped_in_the_
     # Its window was cleared with it: the intervals from before do not help
     # eight new ones to a value. Ten new ones make one.
     for _ in range(4):
-        strap.send_live_heart_rate(60, (1024, 1126))
+        strap.send_live_heart_rate(60, (1000, 1100))
     assert coordinator.state.hrv_rmssd is None
     assert coordinator.state.rr_interval == 1100
-    strap.send_live_heart_rate(60, (1024, 1126))
+    strap.send_live_heart_rate(60, (1000, 1100))
     assert coordinator.state.hrv_rmssd == 100.0
     assert state_of(hass, "sensor", "hrv") == "100.0"
     assert strap.connections == 1
@@ -2326,7 +2323,7 @@ async def test_a_remote_disconnect_ends_the_session_and_reconnecting_restores_it
     strap = network.add(SimStrap(STRAP_ADDRESS))
     coordinator = await start(standalone_entry())
     for _ in range(5):
-        strap.send_live_heart_rate(71, (1024, 1075))
+        strap.send_live_heart_rate(71, (1000, 1050))
     assert state_of(hass, "sensor", "heart_rate") == "71"
     assert state_of(hass, "sensor", "hrv") == "50.0"
 
@@ -2373,7 +2370,7 @@ async def test_what_a_session_knew_of_wrist_charger_and_powerpack_ends_with_it(
     now = int(time.time())
     strap.send_event(EventId.CHARGING_ON, now)
     strap.send_event(EventId.POWERPACK_CONNECTED, now)
-    strap.send_live_heart_rate(71, (1024, 1075))
+    strap.send_live_heart_rate(71, (1000, 1050))
     assert coordinator.state.worn is True
     assert coordinator.state.charging is True
     assert coordinator.state.powerpack_attached is True

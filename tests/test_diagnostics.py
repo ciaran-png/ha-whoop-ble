@@ -338,7 +338,7 @@ async def test_broadcast_strap(
     await setup_entry(hass, entry)
     await wait_for(lambda: entry.runtime_data.state.connected)
     for heart_rate in (95, 96, 97):
-        strap.send_heart_rate_measurement(heart_rate, (1024,))
+        strap.send_heart_rate_measurement(heart_rate, (1000,))
     strap.send_battery_level(86)
 
     diagnostics = await get_diagnostics_for_config_entry(hass, hass_client, entry)
@@ -399,9 +399,8 @@ async def test_broadcast_strap(
         "data_range": None,
         "powerpack": None,
         # The last Heart Rate Measurement as it was notified: the flag that
-        # says intervals follow, 97 beats a minute, one interval of 1024
-        # 1/1024 s.
-        "packets": {"heart_rate_measurement": {"count": 3, "hex": "10610004"}},
+        # says intervals follow, 97 beats a minute, one interval of 1000 ms.
+        "packets": {"heart_rate_measurement": {"count": 3, "hex": "1061e803"}},
     }
     assert diagnostics["advertisement"] == {
         "rssi": -60,
@@ -819,12 +818,12 @@ async def test_packets_and_services_outlast_a_session(
     # With the service again, the count goes on where it was.
     strap.heart_rate_broadcast = True
     await wait_for(lambda: coordinator.state.connected)
-    strap.send_heart_rate_measurement(98, (1024,))
-    strap.send_heart_rate_measurement(99, (1075, 1024))
+    strap.send_heart_rate_measurement(98, (1000,))
+    strap.send_heart_rate_measurement(99, (1050, 1000))
 
     diagnostics = await get_diagnostics_for_config_entry(hass, hass_client, entry)
     assert diagnostics["device"]["packets"] == {
-        "heart_rate_measurement": {"count": 5, "hex": "106333040004"}
+        "heart_rate_measurement": {"count": 5, "hex": "10631a04e803"}
     }
     assert diagnostics["device"]["services"] == services_of(strap)
 
@@ -1325,7 +1324,7 @@ async def test_standalone_strap_tells_nothing_that_identifies_it(
     packets = identifying_packets()
     strap = NamingStrap(LEAKY_STRAP, LEAKY_POWERPACK)
     # Stored: a record, and each of the packets, as a transfer brings them.
-    record = record_content(RECORDED, steps=1234, intervals=(1024, 1075))
+    record = record_content(RECORDED, steps=1234, intervals=(1000, 1050))
     strap.batches.append(
         Batch(token(314), [record, *(content for content, _ in packets.values())])
     )
@@ -1339,7 +1338,7 @@ async def test_standalone_strap_tells_nothing_that_identifies_it(
     # more numbers than kinds are kept, each with the strap's address in it.
     for content, _ in packets.values():
         strap.send(UUID_GEN5_EVENTS, content)
-    strap.send_live_heart_rate(64, (1024, 1075))
+    strap.send_live_heart_rate(64, (1000, 1050))
     for number in range(130, 200):
         strap.send(
             UUID_GEN5_EVENTS,
@@ -1428,7 +1427,7 @@ async def test_standalone_strap_tells_nothing_that_identifies_it(
     assert kept["data/47/18"] == {"count": 1, "hex": shown(record)}
     assert kept["data/40"] == {
         "count": 1,
-        "hex": shown(live_heart_rate_content(64, (1024, 1075))),
+        "hex": shown(live_heart_rate_content(64, (1000, 1050))),
     }
 
     # The download of the PowerPack tells as little of either.

@@ -61,7 +61,6 @@ from .records import (
     parse_live_heart_rate,
     parse_powerpack_info,
     parse_reply,
-    ticks_to_ms,
 )
 from .redact import address_forms, carries_identity, packet_kind, redact
 
@@ -121,6 +120,5 @@ __all__ = [
     "redact",
     "rmssd",
     "set_clock_payload",
-    "ticks_to_ms",
     "wrap_content",
 ]

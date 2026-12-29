@@ -183,20 +183,20 @@ AT_REST_HEART_RATES = [
 # newest it carries that a heart could have made, 300 ms to 2000 ms, or
 # else the one shown before.
 AT_REST_INTERVALS = [
-    None, None, 390, 648, 685, 723, 706, 602, 554, 552, 534, 534, 534, 422,
-    422, 816, 746, 689, 631, 640, 588, 626, 807, 807, 807, 750, 750, 571,
-    588, 671, 714, 812, 797, 815, 779, 729, 693, 679, 656, 660, 680, 708,
-    798, 704, 744, 669, 669, 325, 641, 600, 733, 654, 654, 695, 648, 630,
-    670, 670, 1585, 785, 714, 671, 792, 793, 803, 765, 986, 986, 646, 754,
-    754, 754, 754, 668, 591, 1269, 558, 1180, 1180, 1180, 509, 1133, 496, 573,
-    542, 570, 596, 637, 636, 636, 636, 636, 923, 1158, 1003, 734, 788, 779,
-    764, 724, 756, 756, 756, 756, 1275, 514, 437, 422, 362, 731, 731, 660,
-    660, 325, 644, 613, 575, 571, 562, 560,
+    None, None, 399, 664, 701, 740, 723, 616, 567, 565, 547, 547, 547, 432,
+    432, 836, 764, 706, 646, 655, 602, 641, 826, 826, 826, 768, 768, 585,
+    602, 687, 731, 831, 816, 835, 798, 747, 710, 695, 672, 676, 696, 725,
+    817, 721, 762, 685, 685, 333, 656, 614, 751, 670, 670, 712, 664, 645,
+    686, 686, 1623, 804, 731, 687, 811, 812, 822, 783, 1010, 1010, 662, 772,
+    772, 772, 772, 684, 605, 1299, 571, 1208, 1208, 1208, 521, 1160, 508, 587,
+    555, 584, 610, 652, 651, 651, 651, 651, 945, 1186, 1027, 752, 807, 798,
+    782, 741, 774, 774, 774, 774, 1306, 526, 447, 432, 371, 749, 749, 676,
+    676, 333, 659, 628, 589, 585, 575, 573,
 ]  # fmt: skip
 # The heart rate variability after every tenth of them.
 AT_REST_VARIABILITY = [
-    "47.4", "53.5", "55.4", "51.4", "54.2", "58.0",
-    "58.5", "58.8", "56.9", "57.4", "56.9", "54.7",
+    "48.4", "54.7", "56.6", "52.5", "55.3", "59.3",
+    "59.8", "60.1", "58.2", "58.7", "58.2", "55.9",
 ]  # fmt: skip
 NO_READING_HEART_RATES = [
     118, 120, 120, 120, 120, 120, 0, 0, 0, 0, 0, 0, 0,
@@ -209,9 +209,9 @@ CONSECUTIVE_HEART_RATES = [
 ]  # fmt: skip
 # The last interval between two beats of each of them, in milliseconds.
 CONSECUTIVE_INTERVALS = [
-    506, 531, 541, 500, 458, 531, 549, 555, 527, 522, 525, 532, 541, 570,
-    557, 515, 515, 500, 515, 499, 497, 997, 496, 539, 499, 514, 463, 458,
-    490, 489, 513, 528, 1069, 479, 490, 446, 434, 454, 472, 437,
+    518, 544, 554, 512, 469, 544, 562, 568, 540, 535, 538, 545, 554, 584,
+    570, 527, 527, 512, 527, 511, 509, 1021, 508, 552, 511, 526, 474, 469,
+    502, 501, 525, 541, 1095, 491, 502, 457, 444, 465, 483, 447,
 ]  # fmt: skip
 
 
@@ -222,12 +222,12 @@ BEAT_HEART_RATES = [
     89, 89, 88, 86, 85, 85, 116, 117, 117, 117, 117, 118, 122, 124, 127, 128, 129,
 ]  # fmt: skip
 BEAT_INTERVALS = [
-    None, None, 556, 556, 556, 556, 1349, 428, 421,
-    438, 421, 437, 434, 821, 909, 466, 863,
+    None, None, 569, 569, 569, 569, 1381, 438, 431,
+    448, 431, 447, 444, 841, 931, 477, 884,
 ]  # fmt: skip
 BEAT_VARIABILITY = [
     None, None, None, None, None, None, None, None, None, None,
-    19.0, 17.1, 16.4, 22.7, 31.6, 30.8, 30.8,
+    19.6, 17.6, 17.0, 23.5, 32.5, 31.7, 31.7,
 ]  # fmt: skip
 
 # Stands for the state of the double tap entity after it fired: the time it
@@ -1222,15 +1222,15 @@ async def test_heart_rate_at_rest_capture(
     # ms.
     carried = [
         [
-            round(int.from_bytes(notification[at : at + 2], "little") * 1000 / 1024)
+            int.from_bytes(notification[at : at + 2], "little")
             for at in range(2, len(notification), 2)
         ]
         for _, notification in recorded
     ]
-    assert [position for position, sent in enumerate(carried) if sent == [2344]] == [
+    assert [position for position, sent in enumerate(carried) if sent == [2400]] == [
         12, 72, 91, 103,
     ]  # fmt: skip
-    assert (carried[26], carried[80]) == ([2020], [2080, 642, 509])
+    assert (carried[26], carried[80]) == ([2068], [2130, 657, 521])
     strap, entry = await broadcasting_strap(hass, network)
     await enable(hass, entry, RR_INTERVAL)
     coordinator = entry.runtime_data
@@ -1256,26 +1256,26 @@ async def test_heart_rate_at_rest_capture(
         STATE_UNKNOWN if interval is None else str(interval)
         for interval in AT_REST_INTERVALS
     ]
-    assert intervals[10:14] == ["534", "534", "534", "422"]
-    assert intervals[25:28] == ["750", "750", "571"]
-    assert intervals[79:81] == ["1180", "509"]
-    assert not {"2344", "2020", "2080"} & set(intervals)
+    assert intervals[10:14] == ["547", "547", "547", "432"]
+    assert intervals[25:28] == ["768", "768", "585"]
+    assert intervals[79:81] == ["1208", "521"]
+    assert not {"2400", "2068", "2130"} & set(intervals)
     # A value takes nine steps from one interval to the next. The tenth
     # notification completes them.
     assert variability[:9] == [STATE_UNKNOWN] * 9
     assert variability[9::10] == AT_REST_VARIABILITY
-    assert hass.states.get(HRV).state == "54.7"
-    assert coordinator.state.hrv_rmssd == 54.7
-    assert coordinator.state.rr_interval == 560
-    assert history(events, HRV)[:3] == ["47.4", "45.4", "45.8"]
-    assert history(events, HRV)[-3:] == ["55.8", "55.2", "54.7"]
+    assert hass.states.get(HRV).state == "55.9"
+    assert coordinator.state.hrv_rmssd == 55.9
+    assert coordinator.state.rr_interval == 573
+    assert history(events, HRV)[:3] == ["48.4", "46.3", "46.7"]
+    assert history(events, HRV)[-3:] == ["57.1", "56.5", "55.9"]
 
     # The strap falls silent. Past ten seconds its heart rate is no longer
     # shown; the variability of the last two minutes is, for ten minutes.
     clock.advance(HEART_RATE_MAX_AGE + 1)
     await wait_for(lambda: hass.states.get(HEART_RATE).state == STATE_UNKNOWN)
     assert hass.states.get(RR_INTERVAL).state == STATE_UNKNOWN
-    assert hass.states.get(HRV).state == "54.7"
+    assert hass.states.get(HRV).state == "55.9"
     clock.advance(HRV_MAX_AGE)
     await wait_for(lambda: hass.states.get(HRV).state == STATE_UNKNOWN)
     assert hass.states.get(CONNECTED).state == STATE_ON
@@ -1327,10 +1327,10 @@ async def test_heart_rate_without_a_reading_capture(
     # The interval between two beats went with the heart rate, and the
     # heart rates that came back carry none: it stays unknown to the end.
     assert intervals == [
-        STATE_UNKNOWN, "1893", "896", "896", "1939", "1371", *[STATE_UNKNOWN] * 20,
+        STATE_UNKNOWN, "1938", "918", "918", "1986", "1404", *[STATE_UNKNOWN] * 20,
     ]  # fmt: skip
     assert history(events, RR_INTERVAL) == [
-        "1893", "896", "1939", "1371", STATE_UNKNOWN,
+        "1938", "918", "1986", "1404", STATE_UNKNOWN,
     ]  # fmt: skip
     # Four intervals in all: far too few for a value.
     assert history(events, HRV) == []
@@ -1347,18 +1347,18 @@ async def test_consecutive_intervals_capture(
 ) -> None:
     recorded = recorded_notifications("consecutive_intervals")
     assert len(recorded) == 40
-    # The intervals as the strap sent them: sixteen bits each, in 1/1024 s,
+    # The intervals as the strap sent them: sixteen bits each, in milliseconds,
     # after the flags and the heart rate.
     sent = [
         [
-            round(int.from_bytes(notification[at : at + 2], "little") * 1000 / 1024)
+            int.from_bytes(notification[at : at + 2], "little")
             for at in range(2, len(notification), 2)
         ]
         for _, notification in recorded
     ]
     assert sum(len(intervals) for intervals in sent) == 77
     assert [intervals[-1] for intervals in sent] == CONSECUTIVE_INTERVALS
-    assert sent[:3] == [[506], [524, 519, 600, 531], [552, 541]]
+    assert sent[:3] == [[518], [537, 531, 614, 544], [565, 554]]
 
     strap, entry = await broadcasting_strap(hass, network)
     # The interval sensor is one the user turns on.
@@ -1382,9 +1382,9 @@ async def test_consecutive_intervals_capture(
     assert intervals == [str(interval) for interval in CONSECUTIVE_INTERVALS]
     # Nine steps from one interval to the next are in by the fifth
     # notification.
-    assert variability[:5] == [*[STATE_UNKNOWN] * 4, "39.3"]
-    assert variability[9::10] == ["31.9", "26.0", "29.7", "29.6"]
-    assert coordinator.state.hrv_rmssd == 29.6
+    assert variability[:5] == [*[STATE_UNKNOWN] * 4, "40.2"]
+    assert variability[9::10] == ["32.5", "26.6", "30.4", "30.3"]
+    assert coordinator.state.hrv_rmssd == 30.3
     assert coordinator.state.counters["heart_rate_samples"] == 40
 
     await unload(hass, entry)
@@ -1403,7 +1403,7 @@ async def test_beat_intervals_capture(
     ]
     assert len(live) == 17
     # The intervals as the strap sent them: how many, then sixteen bits each,
-    # in 1/1024 s. 2400 is the largest number in the recording.
+    # in milliseconds. 2400 is the largest number in the recording.
     sent = [
         [
             int.from_bytes(sample[at : at + 2], "little")
@@ -1414,19 +1414,16 @@ async def test_beat_intervals_capture(
     assert sent[:8] == [[], [2400], [569], [], [], [2400], [1381], [437, 464, 438]]
     assert sum(len(intervals) for intervals in sent) == 24
     assert max(max(intervals) for intervals in sent if intervals) == 2400
-    in_milliseconds = [
-        [round(interval * 1000 / 1024) for interval in intervals] for intervals in sent
-    ]
     # The sensor shows the newest of them that a heart could have made, 300
     # ms to 2000 ms, and else what it showed before: the two samples that
-    # carry only the 2344 ms of the strap's largest number change nothing.
+    # carry only the strap's largest number, 2400, change nothing.
     assert BEAT_HEART_RATES.count(0) == 0
     shown: list[int | None] = []
-    for intervals in in_milliseconds:
+    for intervals in sent:
         beats = [interval for interval in intervals if 300 <= interval <= 2000]
         shown.append(beats[-1] if beats else (shown[-1] if shown else None))
     assert shown == BEAT_INTERVALS
-    assert [in_milliseconds[1], in_milliseconds[5]] == [[2344], [2344]]
+    assert [sent[1], sent[5]] == [[2400], [2400]]
 
     strap = WatchedStrap(STRAP_ADDRESS)
     network.add(strap)
@@ -1457,11 +1454,11 @@ async def test_beat_intervals_capture(
     assert heart_rates == as_states(BEAT_HEART_RATES)
     assert intervals == as_states(BEAT_INTERVALS)
     # The eleventh sample completes nine steps from one interval to the
-    # next. The two intervals of 2344 ms are too long to lie between two
-    # beats, and the step from 1349 ms to 427 ms is too large to be one
+    # next. The two intervals of 2400 ms are too long to lie between two
+    # beats, and the step from 1381 ms to 437 ms is too large to be one
     # between beats that follow each other: they are left out.
     assert variability == as_states(BEAT_VARIABILITY)
-    assert coordinator.state.hrv_rmssd == 30.8
+    assert coordinator.state.hrv_rmssd == 31.7
     assert coordinator.state.counters["heart_rate_samples"] == 17
 
     await unload(hass, entry)

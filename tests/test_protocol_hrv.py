@@ -438,19 +438,19 @@ def test_recorded_intervals_at_rest() -> None:
     # The tenth interval that follows another arrives with the tenth
     # notification.
     assert values[:9] == [None] * 9
-    assert values[9] == 47.4
-    assert rolling.value == values[-1] == 54.7
+    assert values[9] == 48.4
+    assert rolling.value == values[-1] == 55.9
     assert 30 < rolling.value < 90
-    assert (min(values[9:]), max(values[9:])) == (45.1, 59.4)
-    assert rolling.last_interval_ms == 560
+    assert (min(values[9:]), max(values[9:])) == (46.1, 60.7)
+    assert rolling.last_interval_ms == 573
 
     # All of it is within the window, so the value is that of every interval.
     intervals = [
         interval for sample in samples for interval in _recorded_intervals(sample)
     ]
     assert len(intervals) == 148
-    assert rmssd(intervals) == 54.7
-    assert _by_hand(intervals) == (54.7, 102, 33, 6)
+    assert rmssd(intervals) == 55.9
+    assert _by_hand(intervals) == (55.9, 102, 33, 6)
 
 
 def test_recorded_intervals_at_rest_in_a_shorter_window() -> None:
@@ -466,8 +466,8 @@ def test_recorded_intervals_at_rest_in_a_shorter_window() -> None:
         for interval in _recorded_intervals(sample)
     ]
     assert len(last_minute) == 70
-    assert rolling.value == rmssd(last_minute) == 47.0
-    assert _by_hand(last_minute) == (47.0, 39, 22, 4)
+    assert rolling.value == rmssd(last_minute) == 48.1
+    assert _by_hand(last_minute) == (48.1, 39, 22, 4)
 
 
 def test_recorded_run_of_consecutive_intervals() -> None:
@@ -481,9 +481,9 @@ def test_recorded_run_of_consecutive_intervals() -> None:
         interval for sample in samples for interval in _recorded_intervals(sample)
     ]
     assert len(intervals) == 77
-    assert rolling.value == values[-1] == rmssd(intervals) == 29.6
-    assert _by_hand(intervals) == (29.6, 72, 4, 0)
-    assert rolling.last_interval_ms == 437
+    assert rolling.value == values[-1] == rmssd(intervals) == 30.3
+    assert _by_hand(intervals) == (30.3, 72, 4, 0)
+    assert rolling.last_interval_ms == 447
 
 
 def test_recorded_intervals_of_the_live_stream() -> None:
@@ -504,25 +504,25 @@ def test_recorded_intervals_of_the_live_stream() -> None:
         rolling.add(frame["t"], sample.rr_intervals_ms)
         intervals.extend(sample.rr_intervals_ms)
     assert intervals == [
-        1349, 427, 453, 428, 443, 415, 421, 427, 438, 412, 421, 424, 439, 437, 434,
-        495, 821, 909, 451, 466, 863,
+        1381, 437, 464, 438, 454, 425, 431, 437, 448, 422, 431, 434, 450, 447, 444,
+        507, 841, 931, 462, 477, 884,
     ]  # fmt: skip
     # Four of the twenty steps are jumps of more than a quarter. The squares
-    # of the other sixteen add up to 15197: a sixteenth is 949.8, root 30.8.
-    assert _by_hand(intervals) == (30.8, 16, 4, 0)
-    assert rolling.value == rmssd(intervals) == 30.8
-    assert rolling.last_interval_ms == 863
+    # of the other sixteen add up to 16029: a sixteenth is 1001.8, root 31.7.
+    assert _by_hand(intervals) == (31.7, 16, 4, 0)
+    assert rolling.value == rmssd(intervals) == 31.7
+    assert rolling.last_interval_ms == 884
 
 
 def test_cut_off_interval_is_no_heartbeat() -> None:
-    """2400 is the largest value a strap sends: 2344 ms, which is left out."""
-    assert rmssd((2344,) * 12) is None
+    """2400 is the largest value a strap sends, and is left out."""
+    assert rmssd((2400,) * 12) is None
     # It breaks the chain like any interval out of range: five steps before
     # it and five after, and no step across it.
-    assert rmssd((800,) * 6 + (2344,) + (1000,) * 6) == 0.0
+    assert rmssd((800,) * 6 + (2400,) + (1000,) * 6) == 0.0
     rolling = RollingRmssd()
-    assert rolling.add(0.0, (2344,)) is None
-    assert rolling.last_interval_ms == 2344
+    assert rolling.add(0.0, (2400,)) is None
+    assert rolling.last_interval_ms == 2400
 
 
 def test_recorded_strap_without_a_reading_gives_no_value() -> None:
@@ -535,7 +535,7 @@ def test_recorded_strap_without_a_reading_gives_no_value() -> None:
     assert values == [None] * 26
     assert rolling.value is None
     # The last interval the strap sent, before it lost its reading.
-    assert rolling.last_interval_ms == 1371
+    assert rolling.last_interval_ms == 1404
 
 
 def test_rolling_windows_are_separate() -> None:

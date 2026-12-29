@@ -52,7 +52,6 @@ from custom_components.whoop_ble.protocol import (
     parse_live_heart_rate,
     parse_powerpack_info,
     parse_reply,
-    ticks_to_ms,
     wrap_content,
 )
 
@@ -89,20 +88,14 @@ NIGHT_PACKETS = [
     for frame in load_fixture("whoop5_night_records.json")["frames"]
 ]
 
-# The beat intervals of seventeen seconds as the strap counts them, in
-# 1/1024 s: six seconds at rest and eleven while the heart rate rose. 2400 is
-# the largest value the strap sends.
+# The beat intervals of seventeen seconds in milliseconds: six seconds at rest
+# and eleven while the heart rate rose. 2400 is the largest value the strap sends.
 BEAT_INTERVALS = [
     [], [2400], [569], [], [], [2400],
     [1381], [437, 464, 438], [454, 425, 431], [437, 448], [422, 431],
     [434, 450, 447], [444], [507, 841], [931], [462, 477], [884],
 ]  # fmt: skip
-# The same in milliseconds.
-BEAT_INTERVALS_MS = [
-    (), (2344,), (556,), (), (), (2344,),
-    (1349,), (427, 453, 428), (443, 415, 421), (427, 438), (412, 421),
-    (424, 439, 437), (434,), (495, 821), (909,), (451, 466), (863,),
-]  # fmt: skip
+BEAT_INTERVALS_MS = [tuple(intervals) for intervals in BEAT_INTERVALS]
 BEAT_SECONDS = [*range(1798070351, 1798070357), *range(1798070427, 1798070438)]
 BEAT_HEART_RATES = [
     89, 89, 88, 86, 85, 85, 116, 117, 117, 117, 117, 118, 122, 124, 127, 128, 129,
@@ -915,32 +908,29 @@ def test_live_heart_rate_of_the_app_session() -> None:
 
 
 @pytest.mark.parametrize(
-    ("ticks", "expected"),
+    ("sent", "expected"),
     [
-        ((1024,), (1000,)),
-        ((512, 2048), (500, 2000)),
-        ((870, 871, 872, 873), (850, 851, 852, 853)),
+        ((1024,), (1024,)),
+        ((512, 2048), (512, 2048)),
+        ((870, 871, 872, 873), (870, 871, 872, 873)),
         # An empty slot is not an interval.
         ((0,), ()),
-        ((1024, 0, 512), (1000, 500)),
+        ((1024, 0, 512), (1024, 512)),
     ],
 )
 def test_live_heart_rate_intervals_generation_5(
-    ticks: tuple[int, ...], expected: tuple[int, ...]
+    sent: tuple[int, ...], expected: tuple[int, ...]
 ) -> None:
-    sample = parse_live_heart_rate(_framed(live_heart_rate_content(61, ticks)))
+    sample = parse_live_heart_rate(_framed(live_heart_rate_content(61, sent)))
     assert sample == LiveHeartRate(1798065000, 61, expected)
 
 
-def test_live_heart_rate_intervals_generation_4_are_milliseconds() -> None:
+def test_live_heart_rate_intervals_are_milliseconds_on_either_generation() -> None:
     content = live_heart_rate_content(61, (850, 1000))
-    assert parse_live_heart_rate(_framed(content, G4)) == LiveHeartRate(
-        1798065000, 61, (850, 1000)
-    )
-    # The same bytes from a generation 5 strap count in 1/1024 s.
-    assert parse_live_heart_rate(_framed(content, G5)) == LiveHeartRate(
-        1798065000, 61, (830, 977)
-    )
+    for generation in (G4, G5):
+        assert parse_live_heart_rate(_framed(content, generation)) == LiveHeartRate(
+            1798065000, 61, (850, 1000)
+        )
     # Straight from a generation 4 frame.
     frame = bytes.fromhex("aa12007d2802684b2c6b00003d025203e80325c472b1")
     packet = parse_frame(G4, frame)
@@ -953,11 +943,11 @@ def test_live_heart_rate_stops_at_the_end_of_the_packet() -> None:
     content = bytearray(live_heart_rate_content(61, (1024, 512)))
     content[9] = 5
     assert parse_live_heart_rate(Packet(G5, bytes(content))) == LiveHeartRate(
-        1798065000, 61, (1000, 500)
+        1798065000, 61, (1024, 512)
     )
     # Half an interval is no interval.
     assert parse_live_heart_rate(Packet(G5, bytes(content) + b"\x01")) == (
-        LiveHeartRate(1798065000, 61, (1000, 500))
+        LiveHeartRate(1798065000, 61, (1024, 512))
     )
     content[9] = 255
     assert parse_live_heart_rate(Packet(G4, bytes(content))) == LiveHeartRate(
@@ -974,14 +964,14 @@ def test_live_heart_rate_reads_at_most_four_intervals(count: int) -> None:
     assert len(content) == 24
     content[9] = count
     assert parse_live_heart_rate(Packet(G5, bytes(content))) == LiveHeartRate(
-        1798065000, 61, (1000, 500, 750, 250)
+        1798065000, 61, (1024, 512, 768, 256)
     )
     assert parse_live_heart_rate(Packet(G4, bytes(content))) == LiveHeartRate(
         1798065000, 61, (1024, 512, 768, 256)
     )
     # Out of a frame, where the content is padded.
     assert parse_live_heart_rate(_framed(bytes(content))) == LiveHeartRate(
-        1798065000, 61, (1000, 500, 750, 250)
+        1798065000, 61, (1024, 512, 768, 256)
     )
 
 
@@ -989,7 +979,7 @@ def test_live_heart_rate_empty_slot_among_the_four_is_not_made_up_for() -> None:
     """The fifth interval does not take the place of an empty slot."""
     content = live_heart_rate_content(61, (1024, 0, 768, 0, 2048))
     assert parse_live_heart_rate(Packet(G5, content)) == LiveHeartRate(
-        1798065000, 61, (1000, 750)
+        1798065000, 61, (1024, 768)
     )
     assert parse_live_heart_rate(Packet(G4, content)) == LiveHeartRate(
         1798065000, 61, (1024, 768)
@@ -999,7 +989,7 @@ def test_live_heart_rate_empty_slot_among_the_four_is_not_made_up_for() -> None:
 def test_live_heart_rate_with_three_intervals_reads_three() -> None:
     content = live_heart_rate_content(61, (1024, 512, 768))
     assert parse_live_heart_rate(Packet(G5, content)) == LiveHeartRate(
-        1798065000, 61, (1000, 500, 750)
+        1798065000, 61, (1024, 512, 768)
     )
 
 
@@ -1007,7 +997,7 @@ def test_live_heart_rate_reads_no_more_intervals_than_it_counts() -> None:
     content = bytearray(live_heart_rate_content(61, (1024, 512, 768)))
     content[9] = 1
     assert parse_live_heart_rate(Packet(G5, bytes(content))) == LiveHeartRate(
-        1798065000, 61, (1000,)
+        1798065000, 61, (1024,)
     )
     content[9] = 0
     assert parse_live_heart_rate(Packet(G5, bytes(content))) == LiveHeartRate(
@@ -1991,7 +1981,7 @@ def test_history_record_fields() -> None:
         index=77,
         timestamp=1798065000,
         heart_rate=141,
-        rr_intervals_ms=(1000, 500),
+        rr_intervals_ms=(1024, 512),
         movement_g=1.5,
         gravity_g=(0.0, 0.0, 1.0),
         steps=1234,
@@ -2006,14 +1996,14 @@ def test_history_record_fields() -> None:
     ("count", "slots", "expected"),
     [
         (0, (1024, 512, 768, 256), ()),
-        (1, (1024, 512, 768, 256), (1000,)),
-        (3, (1024, 512, 768, 256), (1000, 500, 750)),
-        (4, (1024, 512, 768, 256), (1000, 500, 750, 250)),
+        (1, (1024, 512, 768, 256), (1024,)),
+        (3, (1024, 512, 768, 256), (1024, 512, 768)),
+        (4, (1024, 512, 768, 256), (1024, 512, 768, 256)),
         # There are four slots, whatever the count says.
-        (5, (1024, 512, 768, 256), (1000, 500, 750, 250)),
-        (255, (1024, 512, 768, 256), (1000, 500, 750, 250)),
+        (5, (1024, 512, 768, 256), (1024, 512, 768, 256)),
+        (255, (1024, 512, 768, 256), (1024, 512, 768, 256)),
         # An empty slot is not an interval.
-        (4, (1024, 0, 768, 0), (1000, 750)),
+        (4, (1024, 0, 768, 0), (1024, 768)),
         (2, (0, 0, 768, 256), ()),
     ],
 )
@@ -2316,7 +2306,7 @@ def test_beat_intervals_of_the_live_samples() -> None:
             BEAT_SECONDS, BEAT_HEART_RATES, BEAT_INTERVALS_MS, strict=True
         )
     ]
-    assert samples[7] == LiveHeartRate(1798070428, 117, (427, 453, 428))
+    assert samples[7] == LiveHeartRate(1798070428, 117, (437, 464, 438))
 
 
 def test_beat_intervals_of_the_stored_records() -> None:
@@ -2344,7 +2334,7 @@ def test_beat_intervals_of_the_stored_records() -> None:
         *range(10608, 10619),
     ]
     assert records[7] is not None
-    assert records[7].rr_intervals_ms == (427, 453, 428)
+    assert records[7].rr_intervals_ms == (437, 464, 438)
     assert {record.steps for record in records} == {4135}
     assert {record.activity for record in records} == {"still"}
 
@@ -2432,8 +2422,6 @@ def test_largest_beat_interval_is_2400() -> None:
     ]
     assert max(stored) == 2400
     assert stored.count(2400) == 2
-    # 2400 / 1024 s: 2344 ms, longer than a heartbeat this integration uses.
-    assert ticks_to_ms(2400) == 2344
 
 
 def test_records_of_version_26_are_not_decoded() -> None:
@@ -2664,9 +2652,7 @@ def test_every_recorded_heart_rate_measurement_is_read(
         assert heart_rate == data[1]
         assert len(intervals) == (len(data) - 2) // 2
         assert len(data) % 2 == 0
-        assert intervals == tuple(
-            ticks_to_ms(value) for value in _raw_intervals(sample)
-        )
+        assert intervals == tuple(_raw_intervals(sample))
         assert (data[0] == 0x10) == bool(intervals)
 
 
@@ -2677,41 +2663,42 @@ def test_first_recorded_heart_rate_measurements() -> None:
         {"t": 2.04, "hex": "105435022a02"},
     ]
     assert _measurements("consecutive_intervals")[:3] == [
-        (62, (506,)),
-        (67, (524, 519, 600, 531)),
-        (84, (552, 541)),
+        (62, (518,)),
+        (67, (537, 531, 614, 544)),
+        (84, (565, 554)),
     ]
 
 
-def test_consecutive_beat_intervals_add_up_to_the_clock() -> None:
-    """Back-to-back beat intervals cover the time that passed.
+def test_beat_intervals_are_in_milliseconds() -> None:
+    """They add up to the clock, over 35 minutes without a gap.
 
-    Forty notifications in a row carry intervals. The beats of the first one
-    ended before the clock of the section started, so its interval is left
-    out. Read as 1/1024 s the rest add up to 1.2 % more than the 39.03 s that
-    passed; read as milliseconds they would be 3.7 % more.
+    The Bluetooth specification has the intervals of its heart rate service in
+    1/1024 s. Read as that, these would be 49 seconds short. The strap sends the
+    same numbers there and in its stored records.
     """
-    samples = HEART_RATE_SECTIONS["consecutive_intervals"]
-    measurements = _measurements("consecutive_intervals")
-    assert all(intervals for _, intervals in measurements)
-    elapsed = samples[-1]["t"] - samples[0]["t"]
-    assert elapsed == 39.03
-
-    raw = [value for sample in samples[1:] for value in _raw_intervals(sample)]
-    assert len(raw) == 76
-    assert sum(raw) == 40462
-    as_1024ths = sum(raw) / 1024 / elapsed
-    assert round(as_1024ths, 4) == 1.0124
-    as_milliseconds = sum(raw) / 1000 / elapsed
-    assert round(as_milliseconds, 4) == 1.0367
-    assert abs(as_1024ths - 1) < 0.02 < abs(as_milliseconds - 1)
-
-    # What the decoder returns: milliseconds, each interval rounded.
-    decoded = sum(
-        interval for _, intervals in measurements[1:] for interval in intervals
+    night = load_fixture("whoop5_night_2.json")
+    second, beats = (
+        night["columns"].index(name) for name in ("second", "beat_intervals")
     )
-    assert decoded == 39511
-    assert round(decoded / 1000 / elapsed, 4) == 1.0123
+    first, last = 25440, 27520
+    decoded = []
+    for row in night["records"]:
+        if first < row[second] <= last:
+            record = parse_history_record(
+                Packet(
+                    G5,
+                    record_content(
+                        night["first_second"] + row[second],
+                        intervals=tuple(row[beats]),
+                    ),
+                )
+            )
+            assert record is not None
+            decoded.extend(record.rr_intervals_ms)
+    assert len(decoded) == 1763
+    assert sum(decoded) == 2080037
+    assert sum(decoded) / 1000 == pytest.approx(last - first, abs=0.1)
+    assert (last - first) - sum(decoded) / 1024 == pytest.approx(48.7, abs=0.1)
 
 
 def test_recorded_heart_rates() -> None:
@@ -2729,16 +2716,10 @@ def test_recorded_beat_intervals_at_rest() -> None:
         interval for _, intervals in _measurements("at_rest") for interval in intervals
     ]
     assert len(intervals) == 148
-    assert intervals[:8] == [390, 1013, 648, 685, 629, 723, 706, 650]
-    assert (min(intervals), max(intervals)) == (325, 2344)
-    # The strap sends no value above 2400: 2344 ms.
-    raw = [
-        value
-        for sample in HEART_RATE_SECTIONS["at_rest"]
-        for value in _raw_intervals(sample)
-    ]
-    assert max(raw) == 2400
-    assert (raw.count(2400), intervals.count(2344)) == (4, 4)
+    assert intervals[:8] == [399, 1037, 664, 701, 644, 740, 723, 666]
+    # The strap sends no value above 2400.
+    assert (min(intervals), max(intervals)) == (333, 2400)
+    assert intervals.count(2400) == 4
 
 
 def test_strap_without_a_reading_reports_zero() -> None:
@@ -2769,22 +2750,22 @@ def test_strap_without_a_reading_reports_zero() -> None:
         pytest.param("012c01", (300, ()), id="16_bit_rate"),
         pytest.param("014800", (72, ()), id="16_bit_small_rate"),
         pytest.param("0648", (72, ()), id="sensor_contact_bits"),
-        pytest.param("10480004", (72, (1000,)), id="one_interval"),
-        pytest.param("104800040002", (72, (1000, 500)), id="two_intervals"),
-        pytest.param("10486603", (72, (850,)), id="rounded_interval"),
+        pytest.param("1048e803", (72, (1000,)), id="one_interval"),
+        pytest.param("1048e803f401", (72, (1000, 500)), id="two_intervals"),
+        pytest.param("10485203", (72, (850,)), id="another_interval"),
         pytest.param("10480000", (72, ()), id="empty_interval"),
-        pytest.param("1048000400000002", (72, (1000, 500)), id="empty_between"),
+        pytest.param("1048e8030000f401", (72, (1000, 500)), id="empty_between"),
         pytest.param("1048", (72, ()), id="flag_without_intervals"),
-        pytest.param("10480004ff", (72, (1000,)), id="half_an_interval"),
-        pytest.param("00480004", (72, ()), id="intervals_without_the_flag"),
+        pytest.param("1048e803ff", (72, (1000,)), id="half_an_interval"),
+        pytest.param("0048e803", (72, ()), id="intervals_without_the_flag"),
         pytest.param("0848e803", (72, ()), id="energy"),
-        pytest.param("1848e80300040002", (72, (1000, 500)), id="energy_and_intervals"),
+        pytest.param("1848e803e803f401", (72, (1000, 500)), id="energy_and_intervals"),
         pytest.param("0848", (72, ()), id="energy_flag_without_energy"),
-        pytest.param("112c010004", (300, (1000,)), id="16_bit_rate_and_interval"),
+        pytest.param("112c01e803", (300, (1000,)), id="16_bit_rate_and_interval"),
         pytest.param(
-            "192c01e8030004", (300, (1000,)), id="16_bit_rate_energy_and_interval"
+            "192c01e803e803", (300, (1000,)), id="16_bit_rate_energy_and_interval"
         ),
-        pytest.param("1f4800e80300040002", (72, (1000, 500)), id="every_flag"),
+        pytest.param("1f4800e803e803f401", (72, (1000, 500)), id="every_flag"),
     ],
 )
 def test_heart_rate_measurement(
@@ -2799,29 +2780,7 @@ def test_heart_rate_measurement_that_is_cut_short(data: str) -> None:
 
 
 def test_heart_rate_measurement_accepts_any_buffer() -> None:
-    assert parse_heart_rate_measurement(bytearray.fromhex("104800040002")) == (
+    assert parse_heart_rate_measurement(bytearray.fromhex("1048e803f401")) == (
         72,
         (1000, 500),
     )
-
-
-@pytest.mark.parametrize(
-    ("ticks", "milliseconds"),
-    [
-        (0, 0),
-        (1, 1),
-        (2, 2),
-        # Halves are rounded up.
-        (64, 63),
-        (512, 500),
-        (870, 850),
-        (1023, 999),
-        (1024, 1000),
-        (1025, 1001),
-        (2048, 2000),
-        (65535, 63999),
-    ],
-)
-def test_ticks_to_ms(ticks: int, milliseconds: int) -> None:
-    assert ticks_to_ms(ticks) == milliseconds
-    assert round(ticks * 1000 / 1024 + 1e-9) == milliseconds

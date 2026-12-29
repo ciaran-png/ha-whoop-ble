@@ -969,7 +969,7 @@ async def test_the_values_of_a_record_reach_the_sensors(
                     activity=2,
                     rest_state=2,
                     movement=0.25,
-                    intervals=(1024, 1075),
+                    intervals=(1000, 1050),
                 )
             ],
         )
@@ -1928,11 +1928,11 @@ async def test_without_live_heart_rate_the_newest_record_gives_the_heart_rate(
                     record_content(
                         now - 60 + 10 * index,
                         heart_rate=88 - index,
-                        intervals=(1024, 1075),
+                        intervals=(1000, 1050),
                     )
                     for index in range(5)
                 ),
-                record_content(now - 5, heart_rate=heart_rate, intervals=(1024, 1075)),
+                record_content(now - 5, heart_rate=heart_rate, intervals=(1000, 1050)),
             ],
         )
     ]
@@ -2018,7 +2018,7 @@ async def test_with_live_heart_rate_the_heart_rate_of_the_record_is_not_used(
     strap.batches = [
         Batch(
             TOKEN_A,
-            [record_content(now - 5, heart_rate=62, steps=12, intervals=(1024, 1075))],
+            [record_content(now - 5, heart_rate=62, steps=12, intervals=(1000, 1050))],
         ),
         Batch(TOKEN_B, [record_content(now - 1, heart_rate=55, steps=13)]),
     ]
@@ -4198,7 +4198,7 @@ async def test_live_samples_among_the_frames_of_a_batch_are_not_frames_of_it(
                 records[0],
                 live_heart_rate_content(71),
                 records[1],
-                live_heart_rate_content(73, (1024,)),
+                live_heart_rate_content(73, (1000,)),
                 records[2],
             ],
             announced=announced,

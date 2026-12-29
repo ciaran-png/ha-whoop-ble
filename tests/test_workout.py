@@ -32,7 +32,7 @@ def workout() -> list[HistoryRecord]:
     for (
         second,
         heart_rate,
-        ticks,
+        beats,
         movement,
         x,
         y,
@@ -50,7 +50,7 @@ def workout() -> list[HistoryRecord]:
                 record_content(
                     FIRST + second,
                     heart_rate=heart_rate,
-                    intervals=tuple(ticks),
+                    intervals=tuple(beats),
                     movement=movement,
                     gravity=(x, y, z),
                     steps=steps,

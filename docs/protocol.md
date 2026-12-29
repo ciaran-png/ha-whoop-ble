@@ -68,15 +68,19 @@ sessions of two to five minutes through an ESPHome Bluetooth proxy.
 
 ## The standard heart rate service
 
-Seen on the second connection, about twenty minutes in all:
+Seen on the second connection, in short sessions and through two whole nights:
 
 - One Heart Rate Measurement a second, with flags `0x00` (rate only) or
   `0x10` (rate and beat intervals), the rate as one byte.
-- Beat intervals come as `u16` values, up to two in a notification. Over the
-  longest run of back-to-back notifications (39 seconds) their sum is within
-  1.3 % of the clock when read as 1/1024 s, the unit the Bluetooth
-  specification gives, and 3.7 % off when read as milliseconds. Shorter runs
-  scatter by a few percent either way.
+- Beat intervals come as `u16` values in milliseconds, one or two in most
+  notifications and never more than four. The Bluetooth specification gives
+  1/1024 s for them, but a strap of generation 5 sends milliseconds. Added up
+  wherever they run on without a gap, 644 minutes over the two nights, they are
+  within 0.1 % of the clock of the computer that received them on either night.
+  Read as 1/1024 s they would be 2.3 % short. The heart rate beside them agrees:
+  it is 60,000 divided by the interval. A run of 39 seconds had pointed to
+  1/1024 s before; that is too short to tell the two apart. The broadcast of
+  generation 4 has not been seen and is read the same way.
 - The strap sends intervals while the wearer keeps still: in most
   notifications when seated at rest, in almost none while walking or during
   forced breathing. No interval above 2400 was seen; longer ones appear to be
@@ -179,12 +183,13 @@ and does not send the command.
 | 2 | Strap time, `u32` |
 | 8 | Heart rate, `u8`; 0 while the strap has no reading |
 | 9 | Number of beat intervals |
-| 10 | Beat intervals, `u16` each: 1/1024 s on generation 5, milliseconds on generation 4 |
+| 10 | Beat intervals in milliseconds, `u16` each |
 
 Seen at one sample a second, with room for four intervals. While the wearer
 keeps still the samples carry intervals: the same numbers, for the same
 seconds, as the stored records and as the standard heart rate service a
-second or two later, so 1/1024 s here too. Generation 4 is unseen.
+second or two later. That was compared over seventeen seconds; the unit itself
+was measured on the other two. Generation 4 is unseen.
 
 ## Events (type 48)
 
@@ -298,7 +303,7 @@ records of a strength workout, one for every second of each:
 | 11 | Fraction of the second, `u16` in 1/32768 s. It drifts slowly through a night |
 | 14 | Heart rate, `u8`; 0 while the strap has no reading |
 | 15 | Number of beat intervals, up to 4 |
-| 16 | Beat intervals, `u16` each, 1/1024 s |
+| 16 | Beat intervals in milliseconds, `u16` each. Four recorded nights have 38 runs of ten minutes and more without a gap; each adds up to the strap's clock within 0.2 %, and all together within 0.02 % |
 | 29 | A second heart rate, `u8`: within 1 bpm of the first in 89 % of a night's records, and about a second ahead of it. Not used |
 | 33 | Movement in g with gravity removed, `f32` |
 | 37 | Gravity as x, y, z in g, three `f32` |

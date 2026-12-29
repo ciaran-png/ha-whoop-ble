@@ -1027,7 +1027,7 @@ async def test_other_frames_are_handed_on_with_their_characteristic(
     rig: RigFactory,
 ) -> None:
     made = await rig()
-    sample = live_heart_rate_content(71, (1024,))
+    sample = live_heart_rate_content(71, (1000,))
     event = event_content(EventId.DOUBLE_TAP, 1798065000)
     made.strap.send(UUID_GEN5_DATA, sample)
     made.strap.send(UUID_GEN5_EVENTS, event)
@@ -1199,7 +1199,7 @@ async def test_the_tap_gets_every_packet_as_it_arrives_before_a_response_is_matc
     )
     await wait_for(lambda: made.strap.sequences == [1, 2, 3])
 
-    sample = live_heart_rate_content(71, (1024,))
+    sample = live_heart_rate_content(71, (1000,))
     event = event_content(EventId.DOUBLE_TAP, 1798065000)
     stray = reply_content(HELLO, 9, body=b"not")
     pending = reply_content(BODY_STATUS, 3, CommandResult.PENDING)
@@ -1265,7 +1265,7 @@ async def test_a_link_without_a_tap_works_as_one_with_a_tap(
         on_any_packet=None,
     )
     default = await rig(SimStrap(STRAP_ADDRESS, generation=generation, battery=64))
-    sample = live_heart_rate_content(71, (1024,))
+    sample = live_heart_rate_content(71, (1000,))
 
     replies = []
     for made in (tapped, plain, default):

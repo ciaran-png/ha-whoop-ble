@@ -144,11 +144,6 @@ class HistoryRecord:
     raw_flags: dict[str, int] = field(default_factory=dict)
 
 
-def ticks_to_ms(ticks: int) -> int:
-    """Convert an interval in 1/1024 s to whole milliseconds."""
-    return (ticks * 1000 + 512) // 1024
-
-
 def _ascii(raw: bytes) -> str:
     return raw.split(b"\x00", 1)[0].decode("ascii", errors="replace").strip()
 
@@ -255,10 +250,7 @@ def parse_live_heart_rate(packet: Packet) -> LiveHeartRate | None:
             break
         (raw,) = struct.unpack_from("<H", content, offset)
         if raw:
-            # Generation 5 counts in 1/1024 s, generation 4 in milliseconds.
-            intervals.append(
-                ticks_to_ms(raw) if packet.generation is Generation.GEN5 else raw
-            )
+            intervals.append(raw)
     return LiveHeartRate(timestamp, content[8], tuple(intervals))
 
 
@@ -317,7 +309,7 @@ def parse_history_record(packet: Packet) -> HistoryRecord | None:
         return None
     index, timestamp = struct.unpack_from("<II", content, 3)
     intervals = tuple(
-        ticks_to_ms(raw)
+        raw
         for raw in struct.unpack_from("<4H", content, 16)[: min(4, content[15])]
         if raw
     )
@@ -359,7 +351,10 @@ def parse_history_record(packet: Packet) -> HistoryRecord | None:
 def parse_heart_rate_measurement(data: bytes) -> tuple[int, tuple[int, ...]] | None:
     """Decode a Bluetooth Heart Rate Measurement (characteristic 0x2A37).
 
-    Returns the heart rate and the beat-to-beat intervals in milliseconds.
+    Returns the heart rate and the beat-to-beat intervals in milliseconds. The
+    Bluetooth specification has them in 1/1024 s, but a generation 5 strap
+    sends milliseconds: they add up to the clock, and its heart rate is 60,000
+    divided by them. Generation 4 is unseen and read the same way.
     """
     if len(data) < 2:
         return None
@@ -381,5 +376,5 @@ def parse_heart_rate_measurement(data: bytes) -> tuple[int, tuple[int, ...]] | N
             (raw,) = struct.unpack_from("<H", data, offset)
             offset += 2
             if raw:
-                intervals.append(ticks_to_ms(raw))
+                intervals.append(raw)
     return heart_rate, tuple(intervals)

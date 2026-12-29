@@ -102,7 +102,7 @@ def live_heart_rate_content(
 ) -> bytes:
     """Return the content of a live heart rate sample.
 
-    ``intervals`` are in the unit of the generation: 1/1024 s on generation 5.
+    ``intervals`` are in milliseconds, on either generation.
     """
     return struct.pack(
         "<BBIHBB", PacketType.REALTIME_DATA, 2, timestamp, 0, heart_rate, len(intervals)
@@ -516,11 +516,11 @@ class SimStrap(SimDevice):
     # What a test makes the strap do.
 
     def send_heart_rate_measurement(
-        self, heart_rate: int, intervals_1024: tuple[int, ...] = ()
+        self, heart_rate: int, intervals: tuple[int, ...] = ()
     ) -> None:
         """Notify a standard Heart Rate Measurement."""
-        data = bytes([0x10 if intervals_1024 else 0x00, heart_rate])
-        data += b"".join(struct.pack("<H", interval) for interval in intervals_1024)
+        data = bytes([0x10 if intervals else 0x00, heart_rate])
+        data += b"".join(struct.pack("<H", interval) for interval in intervals)
         self.notify(UUID_HEART_RATE_MEASUREMENT, data)
 
     def send_battery_level(self, percent: int) -> None:

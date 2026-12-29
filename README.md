@@ -84,7 +84,7 @@ adapter in the Home Assistant machine has not been tried.
 | Discovery | Advertisements of the strap and the PowerPack, received through the proxy, started the setup flows |
 | Broadcast mode | Sessions of two to twenty minutes on both firmware versions, while the strap stayed connected to the WHOOP app: one heart rate reading a second, battery, model, hardware and firmware revision |
 | Lost connections | Over two hours in the evening, with the wearer moving in and out of reach of the proxy, the connection was lost 21 times, for between 6 seconds and 11 minutes. Home Assistant reconnected by itself each time |
-| Beat intervals and heart rate variability | The strap sends beat intervals with the heart rate while the wearer keeps still, and hardly any during movement. Over the longest run of back-to-back readings (39 seconds) they add up to the clock within 1.3 % when read as 1/1024 s, the unit of the Bluetooth heart rate service, against 3.7 % when read as milliseconds. At rest the integration showed 57 ms; the same intervals computed by hand give 59 ms |
+| Beat intervals and heart rate variability | The strap sends beat intervals with the heart rate while the wearer keeps still, and hardly any during movement. They are in milliseconds: wherever they run on for ten minutes and more in four recorded nights, they add up to the strap's clock within 0.2 %. Up to version 0.5.2 the integration took them for 1/1024 s, the unit of the Bluetooth heart rate service, and showed them and the heart rate variability 2.3 % too low. Two minutes recorded at rest, replayed, give a variability of 56 ms, and so do the same intervals worked out by hand |
 | Off the wrist | The strap reports a heart rate of 0, which is shown as unknown |
 | A strap that restarts | When the strap restarted after its firmware update, Home Assistant reconnected by itself after 16 seconds |
 | Against a second wearable | With an Amazfit Helio Strap on the other wrist for four minutes, the two heart rates followed each other (correlation 0.76); the WHOOP read 4 bpm higher on average |
@@ -194,18 +194,18 @@ sleep:
 | | Estimated here, first night | WHOOP app | Estimated here, second night | WHOOP app |
 | --- | --- | --- | --- | --- |
 | Asleep | 01:07 to 07:55 | 01:10 to 07:55 | from 01:14, to 08:55 | 23:10 to 08:55 |
-| Hours of sleep | 5 h 35 min | 5 h 28 min | 6 h 59 min from 01:14 | 6 h 48 min from 01:14 |
-| Awake, light, deep, REM | 73, 191, 56.5 and 87.5 min | 77, 189, 56 and 83 min | 42.5, 219.5, 56.5 and 143 min | 52.5, 230.5, 28.5 and 149.5 min from 01:14 |
-| Resting heart rate | 54 bpm | 54 bpm | 52 bpm from 01:14 | 54 bpm |
-| Heart rate variability | 47.8 ms | 49 ms | 49.2 ms from 01:14 | 46 ms |
-| Respiratory rate | 15.7 a minute | 16.1 a minute | 15.2 a minute from 01:14 | 15.0 a minute |
-| Efficiency | 82 % | 81 % | 91 % from 01:14 | 89 % |
+| Hours of sleep | 5 h 40 min | 5 h 28 min | 6 h 59 min from 01:14 | 6 h 48 min from 01:14 |
+| Awake, light, deep, REM | 68, 191, 56.5 and 92.5 min | 77, 189, 56 and 83 min | 42, 219.5, 56.5 and 143.5 min | 52.5, 230.5, 28.5 and 149.5 min from 01:14 |
+| Resting heart rate | 55 bpm | 54 bpm | 52 bpm from 01:14 | 54 bpm |
+| Heart rate variability | 48.9 ms | 49 ms | 50.4 ms from 01:14 | 46 ms |
+| Respiratory rate | 15.3 a minute | 16.1 a minute | 14.9 a minute from 01:14 | 15.0 a minute |
+| Efficiency | 83 % | 81 % | 91 % from 01:14 | 89 % |
 | Wake events | 12 | 12 | 25 from 01:14 | 23 |
 
-Half minute by half minute the four stages agree with the app's 81 % of the
+Half minute by half minute the four stages agree with the app's 80 % of the
 time on the first night and 72 % on the second. On the two nights of the second
-wearer they agree 71 % and 68 %, with the hours of sleep 17 and 7.5 minutes
-under the app's. Asleep or awake agrees between 83 and 94 % on the four; on the
+wearer they agree 70 % and 70 %, with the hours of sleep 16.5 and 7.5 minutes
+under the app's. Asleep or awake agrees between 84 and 94 % on the four; on the
 second wearer's two that is no better than calling every half minute asleep.
 These are the nights the estimate was made with: its weights were fitted on
 three of them, and the rest was settled with all four in view. The records of
