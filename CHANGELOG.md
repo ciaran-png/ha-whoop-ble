@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.5, 2026-12-30
+
+- When Home Assistant can't write to its storage folder, a strap can still be reloaded, disabled and removed without a restart. Home Assistant 2027.1 raises this error; earlier releases only log it. It concerned standalone mode with the stored records being read.
+- README: WHOOP BLE is in the catalog of the Marketplace and HACS, so the installation starts with a search for its name.
+
 ## 0.5.4, 2026-12-29
 
 - A WHOOP 4.0 is used in broadcast mode only, and is sent no commands. Standalone mode could send it three: the live heart rate switch, the battery request and the wrist buzz. They were known from protocol research, and nobody had confirmed them on a WHOOP 4.0 with this integration. Standalone mode is no longer offered for one, in the setup or in the options. Where the strap turns out to be a WHOOP 4.0 only once it is connected, it is used in broadcast mode from that connection on. The code that builds commands refuses every one for a WHOOP 4.0.

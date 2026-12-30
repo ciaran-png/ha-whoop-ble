@@ -1,6 +1,5 @@
 # WHOOP BLE for Home Assistant
 
-[![HACS: custom repository](https://img.shields.io/badge/HACS-custom%20repository-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories/)
 [![Validate](https://github.com/ciaran-png/ha-whoop-ble/actions/workflows/validate.yml/badge.svg)](https://github.com/ciaran-png/ha-whoop-ble/actions/workflows/validate.yml)
 [![Tests](https://github.com/ciaran-png/ha-whoop-ble/actions/workflows/ci.yml/badge.svg)](https://github.com/ciaran-png/ha-whoop-ble/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -404,22 +403,15 @@ after one that was recorded.
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-whoop-ble&category=integration)
 
-On Home Assistant 2026.11 and newer, with the built-in Marketplace:
-
-1. Go to **Settings > Marketplace**, choose **Add from link** and enter
-   `https://github.com/ciaran-png/ha-whoop-ble`. Home Assistant asks you to
-   connect a GitHub account for repositories outside the catalog.
-2. Install **WHOOP BLE**. If Home Assistant asks for a restart, restart it.
+On Home Assistant 2026.11 and newer: go to **Settings > Marketplace** and
+search for **WHOOP BLE**, or click the button above. Open it and choose
+**Install**.
 
 On Home Assistant 2026.10, with HACS:
 
-1. In HACS, open the menu, choose **Custom repositories** and add
-   `https://github.com/ciaran-png/ha-whoop-ble` as an **Integration**.
-2. Install **WHOOP BLE** and restart Home Assistant.
-
-The integration has been proposed for the HACS default list
-(`hacs/default#17184`). Until that is merged it is added by its address, in
-the Marketplace as in HACS.
+1. Open **HACS** and search for **WHOOP BLE**, or click the button above. Open
+   it, then choose **Download**.
+2. Restart Home Assistant.
 
 ### Manual
 

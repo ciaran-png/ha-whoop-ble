@@ -29,6 +29,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 
 from .backfill import Backfill
 from .const import (
@@ -540,8 +541,10 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             # At once: a write left waiting would come after a reload has read
             # the file, or after the entry was removed.
             if self.state.last_sleep is not None:
-                await self._sleep_store.async_save(self.state.last_sleep.as_dict())
-            await self._night_store.async_save(self.sleep.as_dict())
+                await self._async_save_now(
+                    self._sleep_store, self.state.last_sleep.as_dict()
+                )
+            await self._async_save_now(self._night_store, self.sleep.as_dict())
         # The notices are about a session that no longer exists.
         for notice in (
             "heart_rate_broadcast_off",
@@ -551,6 +554,18 @@ class WhoopCoordinator(DataUpdateCoordinator[WhoopState]):
             ir.async_delete_issue(
                 self.hass, DOMAIN, f"{notice}_{self.config_entry.entry_id}"
             )
+
+    async def _async_save_now(
+        self, store: Store[dict[str, Any]], data: dict[str, Any]
+    ) -> None:
+        """Save, or say that it was not possible.
+
+        Home Assistant raises the error from 2027.1 on. The entry unloads all the same.
+        """
+        try:
+            await store.async_save(data)
+        except WriteError as err:
+            _LOGGER.error("The sleep of the strap could not be saved: %s", err)
 
     @callback
     def _async_advertisement(

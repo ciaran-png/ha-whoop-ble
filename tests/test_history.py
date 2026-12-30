@@ -80,7 +80,9 @@ from homeassistant.const import (
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 
 from . import STRAP_ADDRESS, STRAP_TITLE
 from .common import (
@@ -1663,6 +1665,28 @@ async def test_a_sleep_that_has_just_ended_is_there_after_a_reload(
     assert hass_storage[key]["data"] == coordinator.state.last_sleep.as_dict()
     assert entry.runtime_data is not coordinator
     assert entry.runtime_data.state.last_sleep == coordinator.state.last_sleep
+
+
+async def test_a_full_disk_does_not_keep_a_strap_from_unloading(
+    hass: HomeAssistant,
+    network: SimNetwork,
+    start: Start,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Home Assistant raises the error from 2027.1 on, and logged it before."""
+    _, batches = short_night_ending(int(time.time()))
+    strap = network.add(HistoryStrap(STRAP_ADDRESS))
+    strap.batches = list(batches)
+    entry = reading_entry()
+    coordinator = await start(entry)
+    await wait_for(lambda: coordinator.state.last_sleep is not None, timeout=60)
+    with patch.object(
+        Store, "async_save", side_effect=WriteError("No space left on device")
+    ) as save:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert save.await_count == 2, "the second is tried although the first failed"
+    assert caplog.text.count("could not be saved: No space left on device") == 2
 
 
 async def test_nothing_of_a_strap_comes_back_after_it_was_removed(
